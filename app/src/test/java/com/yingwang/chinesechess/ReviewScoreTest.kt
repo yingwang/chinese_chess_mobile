@@ -416,12 +416,11 @@ class ReviewScoreTest {
         assertEquals(100.0, redOfIt.total!!, 1e-9)
 
         // A game in which no move was scored (won before and after every one of them) has no
-        // total, and nothing for the other axes to take: 速度 alone has a score.
+        // total and no score at all, 速度 included: one corner alone would be a line.
         val won = score(initial, moves, List(11) { red(2000) }, playerMillis = 100_000L)
         assertNull(won.total)
-        assertEquals(listOf(0, 0, 0, 5, 0), won.moves)
-        assertEquals(73.49, won[Axis.SPEED]!!, 0.005)
-        for (axis in Axis.values().filter { it != Axis.SPEED }) assertNull("$axis", won[axis])
+        assertEquals(listOf(0, 0, 0, 0, 0), won.moves)
+        assertTrue(won.scores.all { it == null })
         // Time on the clock with no move made is no speed.
         val unmoved = score(initial, emptyList(), listOf(red(0)), best = listOf(null), playerMillis = 5_000L)
         assertTrue(unmoved.scores.all { it == null })

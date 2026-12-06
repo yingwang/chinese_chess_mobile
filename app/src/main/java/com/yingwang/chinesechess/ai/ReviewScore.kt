@@ -98,7 +98,8 @@ import kotlin.math.pow
  * its positions have; 技巧 when no position counted for it; 速度 when the time the player used
  * is not known. How many moves an axis has of its own is in [Card.moves], and the card draws a
  * borrowed number in a quieter colour. When no move was scored at all there is no total to
- * take, and only 速度 has a score, if the time is known. The total is not the mean of the axes:
+ * take and the card has no score at all, 速度 included: one corner alone would be a line. The
+ * total is not the mean of the axes:
  * it puts together the accuracies of all the scored moves, each move once, and 速度 has no part
  * in it.
  *
@@ -380,7 +381,8 @@ object ReviewScore {
         }
         // A study keeps the phases its positions have.
         val phases = if (studyMoves == null) phases(natural) else natural
-        val pace = playerMillis?.let { speed(it, made) }
+        // No speed either in a game with no move scored: one corner alone would be a line.
+        val pace = playerMillis?.takeIf { accuracies.isNotEmpty() }?.let { speed(it, made) }
         // Each axis's own score, and how many moves it is of.
         val own = Axis.values().map { axis ->
             when (axis) {
