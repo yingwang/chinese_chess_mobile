@@ -94,6 +94,8 @@
     <string name="review_axis_defence">Defence</string>
     <string name="review_axis_attack">Attack</string>
     <string name="review_card_total">Total</string>
+    <!-- Read out by TalkBack for an axis with no score, which the card shows as a dash. -->
+    <string name="review_card_no_score">no score</string>
     <string name="review_card_good">Good moves</string>
     <string name="review_card_mistakes">Mistakes</string>
     <string name="review_card_blunders">Blunders</string>

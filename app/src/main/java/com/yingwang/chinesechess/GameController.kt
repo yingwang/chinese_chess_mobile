@@ -182,6 +182,7 @@ class GameController(
         interruptBackground()
         stopForegroundSearch()
         notes.clear()
+        hints.clear()
         gameOver = false
         lastResult = null
         savedChallenge = null
@@ -284,6 +285,7 @@ class GameController(
         interruptBackground()
         stopForegroundSearch()
         notes.clear()
+        hints.clear()
         gameOver = false
         lastResult = null
         savedChallenge = null
@@ -751,6 +753,7 @@ class GameController(
         }
         interruptBackground()
         notes.keys.removeAll { it > moveHistory.size }
+        hints.keys.removeAll { it > moveHistory.size }
 
         // Rebuild board and captured pieces from history
         board = initialBoard.copy()
@@ -790,6 +793,7 @@ class GameController(
         interruptBackground()
         stopForegroundSearch()
         notes.clear()
+        hints.clear()
         gameOver = false
         lastResult = null
         savedChallenge = null
@@ -1061,6 +1065,7 @@ class GameController(
         interruptBackground()
         stopForegroundSearch()
         notes.clear()
+        hints.clear()
         gameOver = false
         lastResult = null
         fallbackPlayed = false
@@ -1209,6 +1214,14 @@ class GameController(
             if (mode == GameMode.PLAYER_VS_AI && !study && !over) GameResult.Resignation(aiColor) else null
 
         /**
+         * The moves of [moves], by index, that were the move a hint gave for their position
+         * ([hints], by the number of moves played before it): played from the hint, not found
+         * by the player. A hint given but not taken leaves its move the player's own.
+         */
+        internal fun followed(hints: Map<Int, Move>, moves: List<Move>): Set<Int> =
+            hints.filter { (i, hint) -> moves.getOrNull(i)?.let { it.from == hint.from && it.to == hint.to } == true }.keys
+
+        /**
          * How the game stands on [board], reached from [start] by [moves] through the positions
          * [positionHashes] (one per position, the last of them [board]'s): over with a result,
          * or null while it goes on. A side with no legal move has lost, in check (mate) or not
@@ -1255,6 +1268,12 @@ class GameController(
 
     /** Search results by the number of moves played before the position. */
     private val notes = mutableMapOf<Int, Pair<PikafishEngine.Score?, Move?>>()
+
+    /** The hints given, by the number of moves played before the position each was for. */
+    private val hints = mutableMapOf<Int, Move>()
+
+    /** The moves of the game played as a hint for their position said (see [followed]). */
+    fun hintedMoves(): Set<Int> = followed(hints, moveHistory)
     private var backgroundJob: Job? = null
     private var backgroundSearching = false
     private var backgroundAllowed = true
@@ -1517,11 +1536,15 @@ class GameController(
                 if (fromEngine != null) {
                     // A hint is as deep a look as the review takes; keep it for the review.
                     notes[index] = fromEngine.second to fromEngine.first
+                    hints[index] = fromEngine.first
                     onEvaluationUpdated?.invoke(toRedPerspective(fromEngine.second, sideToMove))
                     callback(fromEngine.first)
                 } else {
                     val move = fallbackAI.findBestMove(position, history)
-                    if (stillCurrent()) callback(move)
+                    if (stillCurrent()) {
+                        if (move != null) hints[index] = move
+                        callback(move)
+                    }
                 }
             } finally {
                 thinking(false)

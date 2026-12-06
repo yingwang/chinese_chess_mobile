@@ -129,6 +129,8 @@ class MainActivity : AppCompatActivity() {
     private var reviewCardDialog: Dialog? = null
     /** The card was asked for (Review → its entry) before the review it needs was done. */
     private var reviewCardWanted = false
+    /** The review the card was last shown for with the game over: it comes up by itself once. */
+    private var reviewCardShownAtEnd: GameController.Analysis? = null
 
     private lateinit var moveHistoryText: TextView
     private lateinit var moveStrip: View
@@ -1005,7 +1007,13 @@ class MainActivity : AppCompatActivity() {
         }
         if (!gameController.isInReplayMode()) gameController.enterReplayMode()
         updateGameModeDisplay()
-        currentReview()?.let { openReviewAt(it); return }
+        currentReview()?.let {
+            openReviewAt(it)
+            // Reviewed before it ended (a resignation leaves the moves as they were): the card
+            // comes up for the finished game as it does after a review of one.
+            if (gameController.isGameOver() && reviewCardShownAtEnd !== it) showReviewCard()
+            return
+        }
         val moves = gameController.getMoveHistory().toList()
         reviewRunning = true
         reviewProgress = null
@@ -1086,24 +1094,38 @@ class MainActivity : AppCompatActivity() {
      * the player's. A card of its own over the dimmed screen; a tap or Back closes it.
      */
     private fun showReviewCard() {
+        // A review finishing as the activity goes would show it on a window no longer there.
+        if (isFinishing || isDestroyed) return
         val analysis = currentReview() ?: return
         val player = humanSide() ?: return
         val moves = gameController.getMoveHistory()
         val card = ReviewScore.score(
             gameController.getInitialBoard(), moves,
             analysis.evals.map { e -> e?.let { PikafishEngine.Score(cp = it.cpRed, mate = it.mateRed) } },
-            analysis.best, analysis.verdicts, player
+            analysis.best, analysis.verdicts, player,
+            hinted = gameController.hintedMoves(),
+            studyMoves = gameController.getEndgame()?.mateIn
         )
+        if (gameController.isGameOver()) reviewCardShownAtEnd = analysis
         val view = ReviewCardView(this).apply { show(card, reviewCardSubtitle(player, moves.size)) }
         reviewCardDialog?.dismiss()
         val dialog = Dialog(this, R.style.ChessCardDialog)
         val margin = (16 * resources.displayMetrics.density).toInt()
-        val frame = FrameLayout(this).apply {
+        // In a window too short for the card (split screen), it scrolls rather than being cut off.
+        val scroller = ScrollView(this).apply {
             setPadding(margin, margin, margin, margin)
+            clipToPadding = false
             addView(view, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL
+            ))
+        }
+        val frame = FrameLayout(this).apply {
+            addView(scroller, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
             ))
             setOnClickListener { dialog.dismiss() }
+            // Only a way to close the card, as Back and the card itself are: not one more item to read.
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         view.setOnClickListener { dialog.dismiss() }
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)

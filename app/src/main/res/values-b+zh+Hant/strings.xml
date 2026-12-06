@@ -94,6 +94,8 @@
     <string name="review_axis_defence">防守</string>
     <string name="review_axis_attack">攻杀</string>
     <string name="review_card_total">总分</string>
+    <!-- Read out by TalkBack for an axis with no score, which the card shows as a dash. -->
+    <string name="review_card_no_score">无</string>
     <string name="review_card_good">好棋</string>
     <string name="review_card_mistakes">失误</string>
     <string name="review_card_blunders">败着</string>

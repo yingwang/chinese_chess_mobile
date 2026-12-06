@@ -55,8 +55,10 @@ class ReviewScoreTest {
         readings: List<PikafishEngine.Score?>,
         best: List<Move?> = moves,
         verdicts: Map<Int, Review.Verdict> = emptyMap(),
-        player: PieceColor = PieceColor.RED
-    ) = ReviewScore.score(start, moves, readings, best, verdicts, player)
+        player: PieceColor = PieceColor.RED,
+        hinted: Set<Int> = emptySet(),
+        studyMoves: Int? = null
+    ) = ReviewScore.score(start, moves, readings, best, verdicts, player, hinted, studyMoves)
 
     private fun drop(from: PikafishEngine.Score, to: PikafishEngine.Score) = Review.share(from) - Review.share(to)
 
@@ -299,6 +301,153 @@ class ReviewScoreTest {
     }
 
     @Test
+    fun theSearchesMisreadingsEvenOutAndABigGainCountsAsNoise() {
+        val moves = shuffle(initial, 4)
+        // The engine's moves both times, misread by the same amount one way and then the other:
+        // a full score, not one some points short for the misreading that happened to cost.
+        val evened = score(initial, moves, listOf(red(0), red(-30), red(-30), red(0), red(0)))
+        assertTrue(drop(red(0), red(-30)) > 0.02)
+        assertEquals(2, evened.movesIn(Axis.OPENING))
+        assertEquals(100.0, evened[Axis.OPENING]!!, 1e-9)
+        assertEquals(100.0, evened.total!!, 1e-9)
+
+        // A move that seems to gain a quarter of the game counts as gaining NOISE, no more: it
+        // cannot hide a mistake's worth lost with the next.
+        val swung = score(initial, moves, listOf(red(0), red(300), red(0), red(-110), red(-110)))
+        val mistake = drop(red(0), red(-110))
+        assertTrue("mistake $mistake", mistake > 0.09)
+        assertEquals(ReviewScore.curve((mistake - ReviewScore.NOISE) / 2), swung[Axis.OPENING]!!, 1e-9)
+    }
+
+    @Test
+    fun thePhaseIsThatOfThePositionTheMoveWasPlayedFrom() {
+        // An attacking force of nine; red's chariot takes the cannon and leaves eight.
+        val start = Fen.parse("3k5/9/rnc6/9/9/9/9/2R6/9/1NC1K1C2 w")
+        assertEquals(9, ReviewScore.force(start))
+        val moves = play(
+            start,
+            Position(7, 2) to Position(2, 2), Position(0, 3) to Position(1, 3), Position(9, 4) to Position(8, 4)
+        )
+        assertTrue(moves[0].capturedPiece != null)
+        val card = score(start, moves, level(4))
+        // The capture was played in the middlegame; the move after it in the endgame it made.
+        assertEquals(1, card.movesIn(Axis.MIDDLEGAME))
+        assertEquals(1, card.movesIn(Axis.ENDGAME))
+        assertEquals(0, card.movesIn(Axis.OPENING))
+    }
+
+    @Test
+    fun movesPlayedFromAHintAreLeftOut() {
+        val moves = shuffle(initial, 4)
+        val verdicts = mapOf(0 to Review.Verdict.MISTAKE)
+        val own = score(initial, moves, level(5), verdicts = verdicts)
+        assertEquals(2, own.movesIn(Axis.OPENING))
+        assertEquals(2, own.good)
+        assertEquals(1, own.mistakes)
+        // Red's first move was the hint's: not scored, not a good move, not its mistake.
+        val hinted = score(initial, moves, level(5), verdicts = verdicts, hinted = setOf(0))
+        assertEquals(1, hinted.movesIn(Axis.OPENING))
+        assertEquals(1, hinted.good)
+        assertEquals(0, hinted.mistakes)
+        // Every move from a hint: nothing of the player's to score.
+        val all = score(initial, moves, level(5), hinted = setOf(0, 2))
+        assertNull(all.total)
+        assertEquals(0, all.good)
+    }
+
+    @Test
+    fun hintsFollowedAreTheMovesPlayedAsTheHintSaid() {
+        val moves = shuffle(initial, 4)
+        val elsewhere = Move(Position(9, 8), Position(8, 8), initial.getPiece(Position(9, 8))!!, null)
+        // Hints in positions 0, 1 and 3; the player took the first and the last, not the second.
+        val hints = mapOf(0 to moves[0], 1 to elsewhere, 3 to moves[3], 6 to moves[0])
+        assertEquals(setOf(0, 3), GameController.followed(hints, moves))
+        assertEquals(emptySet<Int>(), GameController.followed(emptyMap(), moves))
+    }
+
+    // A study (jzm-096 in endgames.json): red to mate in two, 兵三进一 象7进9 兵三平四.
+    private val study get() = Fen.parse("3ak4/4aPP2/b8/9/9/9/9/9/9/4K4 w")
+    private val pawnUp = Position(1, 6) to Position(0, 6)
+    private val elephant = Position(2, 0) to Position(0, 2)
+    private val mate = Position(0, 6) to Position(0, 5)
+    private val kingAside = Position(9, 4) to Position(9, 3)
+
+    @Test
+    fun aSolvedStudyScoresItsMoves() {
+        val moves = play(study, pawnUp, elephant, mate)
+        val end = study.copy().also { board -> moves.forEach { board.makeMoveInPlace(it) } }
+        assertTrue(end.getAllLegalMoves().isEmpty())
+        // Mate in two, mate in one, and the side mated as the review reads it.
+        val readings = listOf(redMate(2), redMate(1), redMate(1), redMate(1))
+        // Read as a game, every move is in a decided position and nothing is scored.
+        assertNull(score(study, moves, readings).total)
+
+        val card = score(study, moves, readings, studyMoves = 2)
+        assertEquals(2, card.movesIn(Axis.ENDGAME))
+        assertEquals(100.0, card[Axis.ENDGAME]!!, 1e-9)
+        assertEquals(2, card.movesIn(Axis.ATTACK))
+        assertEquals(100.0, card[Axis.ATTACK]!!, 1e-9)
+        assertNull(card[Axis.OPENING])
+        assertNull(card[Axis.DEFENCE])
+        assertEquals(100.0, card.total!!, 1e-9)
+        assertEquals(2, card.good)
+        assertEquals(0, card.blunders)
+        // The first move from a hint: the mate is the player's own.
+        val helped = score(study, moves, readings, hinted = setOf(0), studyMoves = 2)
+        assertEquals(1, helped.movesIn(Axis.ENDGAME))
+        assertEquals(1, helped.good)
+    }
+
+    @Test
+    fun aStudyFailedOnItsLastMoveHasThatMoveAsItsBlunder() {
+        val moves = play(study, pawnUp, elephant, kingAside)
+        val card = score(study, moves, listOf(redMate(2), redMate(1), redMate(1), redMate(2)), studyMoves = 2)
+        assertEquals(2, card.movesIn(Axis.ENDGAME))
+        assertEquals(ReviewScore.curve(Review.BLUNDER / 2), card[Axis.ENDGAME]!!, 1e-9)
+        assertEquals(ReviewScore.curve(Review.BLUNDER / 2), card[Axis.ATTACK]!!, 1e-9)
+        assertEquals(card[Axis.ENDGAME]!!, card.total!!, 1e-9)
+        assertEquals(1, card.good)
+        assertEquals(0, card.mistakes)
+        assertEquals(1, card.blunders)
+    }
+
+    @Test
+    fun aStudyLostToASlowerMateIsLostOnTheMoveThatSlowedIt() {
+        val moves = play(study, kingAside, elephant, pawnUp)
+        // After the king's move the mate is three moves off, with one left to play.
+        val readings = listOf(redMate(2), redMate(3), redMate(2), redMate(2))
+        val card = score(study, moves, readings, verdicts = mapOf(0 to Review.Verdict.MISTAKE), studyMoves = 2)
+        // The king's move is the blunder, whatever the deeper search said; the move after it,
+        // in a study already lost, is not scored.
+        assertEquals(1, card.movesIn(Axis.ENDGAME))
+        assertEquals(ReviewScore.curve(Review.BLUNDER), card[Axis.ENDGAME]!!, 1e-9)
+        assertEquals(0, card.mistakes)
+        assertEquals(1, card.blunders)
+        assertEquals(0, card.good)
+
+        // Readings that never see the mate cannot say which move lost it: the last one did.
+        val blind = score(study, moves, List(4) { red(3000) }, best = List(4) { null }, studyMoves = 2)
+        assertEquals(2, blind.movesIn(Axis.ENDGAME))
+        assertEquals(ReviewScore.curve(Review.BLUNDER / 2), blind[Axis.ENDGAME]!!, 1e-9)
+        assertEquals(1, blind.blunders)
+    }
+
+    @Test
+    fun aStudyNotOverYetIsLostOnlyWhereTheReadingsSaySo() {
+        val slow = score(study, play(study, kingAside), listOf(redMate(2), redMate(3)), studyMoves = 2)
+        assertEquals(1, slow.blunders)
+        assertEquals(ReviewScore.curve(Review.BLUNDER), slow[Axis.ENDGAME]!!, 1e-9)
+
+        val right = score(study, play(study, pawnUp), listOf(redMate(2), redMate(1)), studyMoves = 2)
+        assertEquals(0, right.blunders)
+        assertEquals(100.0, right.total!!, 1e-9)
+        // A reading that does not see the mate is no sign of it gone.
+        val unseen = score(study, play(study, pawnUp), listOf(red(3000), red(3000)), studyMoves = 2)
+        assertEquals(0, unseen.blunders)
+        assertEquals(100.0, unseen[Axis.ENDGAME]!!, 1e-9)
+    }
+
+    @Test
     fun aGameWithoutMovesHasNoScores() {
         val card = score(initial, emptyList(), listOf(red(0)), best = listOf(null))
         assertTrue(card.scores.all { it == null })
@@ -322,9 +471,11 @@ class ReviewScoreTest {
         val best = listOf(moves[0], moves[1], other, moves[3], moves[4], null)
         val verdicts = mapOf(4 to Review.Verdict.MISTAKE)
         val card = score(initial, moves, readings, best, verdicts)
-        // Two moves gain on the shallow reading and cost nothing; the third gives two pawns away.
+        // Two moves gain a little on the shallow reading, which evens out a little of what the
+        // third costs: it gives two pawns away.
         assertEquals(3, card.movesIn(Axis.OPENING))
-        assertEquals(ReviewScore.curve(drop(red(35), red(-165)) / 3), card[Axis.OPENING]!!, 1e-9)
+        val costs = drop(red(20), red(30)) + drop(red(25), red(40)) + drop(red(35), red(-165))
+        assertEquals(ReviewScore.curve(costs / 3), card[Axis.OPENING]!!, 1e-9)
         assertEquals(card[Axis.OPENING]!!, card.total!!, 1e-9)
         // 炮二平五 was the engine's move; 马二进三 was not; the rook move cost too much.
         assertEquals(1, card.good)

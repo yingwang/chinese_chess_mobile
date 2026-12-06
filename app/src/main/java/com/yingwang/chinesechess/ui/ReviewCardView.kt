@@ -35,7 +35,8 @@ import kotlin.math.sin
  * pieces with a line under it (side, level, moves, result), the total in a ring at the top
  * right, a five-axis radar (开局 at the top, then clockwise 中局, 残局, 防守, 攻杀) over faint
  * nested rings, and three counts at the bottom: good moves in jade, mistakes in amber and
- * blunders in ochre. An axis with no score shows "—" and is left out of the shape.
+ * blunders in ochre. An axis with no score shows "—" and is left out of the shape, which is
+ * left open there rather than bridged across it (see [arrangeShape]).
  *
  * The colours are the review_* tokens, so the card follows the app's day (月白青玉) and night
  * (墨玉夜山) palettes. It is at most [MAX_WIDTH_DP] wide and works out its height from its
@@ -57,6 +58,7 @@ class ReviewCardView @JvmOverloads constructor(
         R.string.review_axis_defence, R.string.review_axis_attack
     ).map { context.getString(it) }
     private val totalLabel = context.getString(R.string.review_card_total)
+    private val noScore = context.getString(R.string.review_card_no_score)
     private val chipLabels = listOf(R.string.review_card_good, R.string.review_card_mistakes, R.string.review_card_blunders)
         .map { context.getString(it) }
 
@@ -126,6 +128,12 @@ class ReviewCardView @JvmOverloads constructor(
         strokeJoin = Paint.Join.ROUND
         color = (strokeColor and 0x00FFFFFF) or (0x14 shl 24)
     }
+    // The draft's solid body under the gradient, the stroke colour at 35%: without it the shape
+    // is pale in the middle, the gradient's centre being nearly clear.
+    private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = (strokeColor and 0x00FFFFFF) or (0x59 shl 24)
+    }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shapeStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -159,8 +167,8 @@ class ReviewCardView @JvmOverloads constructor(
     private val cardRect = RectF()
     private var titleText = ""
     private var titleBaseline = 0f
-    private var metaText = ""
-    private var metaBaseline = 0f
+    private var metaLines = listOf("")
+    private val metaBaselines = FloatArray(2)
     private val ringCentre = PointF()
     private val ringOval = RectF()
     private var totalText = DASH
@@ -170,9 +178,11 @@ class ReviewCardView @JvmOverloads constructor(
     private var radius = 0f
     private val bands = List(4) { Path() }
     private val axes = Path()
-    private val shape = Path()
+    /** The filled part of the scores' shape, and the line along its outer edge. */
+    private val area = Path()
+    private val outline = Path()
+    private val areaBounds = RectF()
     private val vertices = mutableListOf<PointF>()
-    private var shapeClosed = false
     private val labelX = FloatArray(5)
     private val nameBaselines = FloatArray(5)
     private val numberBaselines = FloatArray(5)
@@ -205,9 +215,11 @@ class ReviewCardView @JvmOverloads constructor(
         chipCounts[0] = card.good.toString()
         chipCounts[1] = card.mistakes.toString()
         chipCounts[2] = card.blunders.toString()
+        // A dash is read out as a word, not as "em dash".
+        fun spoken(text: String) = if (text == DASH) noScore else text
         contentDescription = buildString {
-            append(title).append(". ").append(subtitle).append(". ").append(totalLabel).append(' ').append(totalText)
-            for (k in 0 until 5) append(". ").append(axisNames[k]).append(' ').append(numberTexts[k])
+            append(title).append(". ").append(subtitle).append(". ").append(totalLabel).append(' ').append(spoken(totalText))
+            for (k in 0 until 5) append(". ").append(axisNames[k]).append(' ').append(spoken(numberTexts[k]))
             for (i in 0 until 3) append(". ").append(chipLabels[i]).append(' ').append(chipCounts[i])
         }
         arrangedWidth = -1
@@ -253,18 +265,19 @@ class ReviewCardView @JvmOverloads constructor(
         val ring = RING_DP * dp
         val headerText = content - ring - 10f * dp
         fitSize(titlePaint, title, headerText, sp(24f), sp(18f))
-        fitSize(metaPaint, subtitle, headerText, sp(12.5f), sp(10f))
         titleText = TextUtils.ellipsize(title, titlePaint, headerText, TextUtils.TruncateAt.END).toString()
-        metaText = TextUtils.ellipsize(subtitle, metaPaint, headerText, TextUtils.TruncateAt.END).toString()
+        arrangeSubtitle(headerText)
         val titleMetrics = titlePaint.fontMetrics
         val metaMetrics = metaPaint.fontMetrics
         val titleHeight = titleMetrics.descent - titleMetrics.ascent
         val metaHeight = metaMetrics.descent - metaMetrics.ascent
-        val textBlock = titleHeight + 3f * dp + metaHeight
+        val textBlock = titleHeight + 3f * dp + metaLines.size * metaHeight
         val header = max(ring, textBlock)
         val top = PAD_TOP_DP * dp
         titleBaseline = top + (header - textBlock) / 2 - titleMetrics.ascent
-        metaBaseline = titleBaseline + titleMetrics.descent + 3f * dp - metaMetrics.ascent
+        for (n in metaLines.indices) {
+            metaBaselines[n] = titleBaseline + titleMetrics.descent + 3f * dp - metaMetrics.ascent + n * metaHeight
+        }
         ringCentre.set(w - pad - ring / 2, top + header / 2)
         val ringRadius = (RING_DP / 2 - RING_STROKE_DP / 2) * dp
         ringOval.set(ringCentre.x - ringRadius, ringCentre.y - ringRadius, ringCentre.x + ringRadius, ringCentre.y + ringRadius)
@@ -302,7 +315,8 @@ class ReviewCardView @JvmOverloads constructor(
         val numberCap = DIGIT_HEIGHT * numberPaint.textSize
         val labelBlock = nameHeight + 4f * dp + numberCap
         val radarTop = top + header + 8f * dp
-        centre.set(w / 2, radarTop + labelBlock + 8f * dp + radius)
+        // The top label stands off the radar as in the draft, its number clear of a full score's dot.
+        centre.set(w / 2, radarTop + labelBlock + TOP_LABEL_GAP_DP * dp + radius)
         val bottomLabels = centre.y + SIN54 * radius + 8f * dp
         for (k in 0 until 5) {
             val anchor = point(k, radius + gap)
@@ -370,31 +384,71 @@ class ReviewCardView @JvmOverloads constructor(
         arrangedHeight = (chipTop + chipHeight + PAD_BOTTOM_DP * dp).roundToInt()
     }
 
-    /** The scores' shape, through the axes that have one; its fill is lit from its own centre. */
+    /**
+     * The subtitle in [width]: on one line from 12.5sp down to 11sp, then over two lines at a
+     * " · " between its parts (English on a narrow phone, or large text), down to 10sp, the end
+     * of a line cut short only past that. The result at the end of it stays in sight.
+     */
+    private fun arrangeSubtitle(width: Float) {
+        fitSize(metaPaint, subtitle, width, sp(12.5f), sp(11f))
+        val parts = subtitle.split(SEPARATOR)
+        metaLines = if (metaPaint.measureText(subtitle) <= width || parts.size < 2) listOf(subtitle)
+        else {
+            // As much on the first line as fits, the rest on the second.
+            var cut = parts.size - 1
+            while (cut > 1 && metaPaint.measureText(parts.take(cut).joinToString(SEPARATOR)) > width) cut--
+            listOf(parts.take(cut).joinToString(SEPARATOR), parts.drop(cut).joinToString(SEPARATOR))
+        }
+        while (metaPaint.textSize > sp(10f) && metaLines.any { metaPaint.measureText(it) > width }) {
+            metaPaint.textSize = max(sp(10f), metaPaint.textSize - 0.5f * dp)
+        }
+        metaLines = metaLines.map { TextUtils.ellipsize(it, metaPaint, width, TextUtils.TruncateAt.END).toString() }
+    }
+
+    /**
+     * The scores' shape: the polygon through all five when every axis has a score. An axis
+     * without one is left open, not bridged: a line from one neighbour to the other would
+     * cross it well inside the radar, as if it had scored low. Each run of neighbouring axes
+     * with scores is filled from the centre out and outlined along its outer edge alone; a
+     * score with no neighbour scored is its dot. The fill is lit from the shape's own centre.
+     */
     private fun arrangeShape() {
-        shape.reset()
+        area.reset()
+        outline.reset()
         vertices.clear()
         val scores = card?.scores ?: return
-        for (k in 0 until 5) {
-            val value = scores[k] ?: continue
-            vertices += point(k, radius * (value.toFloat() / 100f).coerceIn(0f, 1f))
+        val points = (0 until 5).map { k ->
+            scores[k]?.let { point(k, radius * (it.toFloat() / 100f).coerceIn(0f, 1f)) }
         }
-        if (vertices.isEmpty()) return
-        shape.moveTo(vertices[0].x, vertices[0].y)
-        for (v in vertices.drop(1)) shape.lineTo(v.x, v.y)
-        shapeClosed = vertices.size >= 3
-        if (shapeClosed) shape.close()
-        val left = vertices.minOf { it.x }
-        val right = vertices.maxOf { it.x }
-        val topY = vertices.minOf { it.y }
-        val bottom = vertices.maxOf { it.y }
+        vertices += points.filterNotNull()
+        if (vertices.size == 5) {
+            for (path in listOf(area, outline)) {
+                path.moveTo(vertices[0].x, vertices[0].y)
+                for (v in vertices.drop(1)) path.lineTo(v.x, v.y)
+                path.close()
+            }
+        } else {
+            for (first in 0 until 5) {
+                // A run starts at an axis with a score after one without.
+                if (points[first] == null || points[(first + 4) % 5] != null) continue
+                val run = generateSequence(first) { (it + 1) % 5 }.takeWhile { points[it] != null }.map { points[it]!! }.toList()
+                if (run.size < 2) continue
+                area.moveTo(centre.x, centre.y)
+                for (v in run) area.lineTo(v.x, v.y)
+                area.close()
+                outline.moveTo(run[0].x, run[0].y)
+                for (v in run.drop(1)) outline.lineTo(v.x, v.y)
+            }
+        }
+        if (area.isEmpty) return
+        area.computeBounds(areaBounds, true)
         fillPaint.shader = RadialGradient(
             0f, 0f, 1f, intArrayOf(color(R.color.review_fill_centre), color(R.color.review_fill_edge)),
             null, Shader.TileMode.CLAMP
         ).apply {
             setLocalMatrix(Matrix().apply {
-                setScale(0.6f * max(right - left, dp), 0.6f * max(bottom - topY, dp))
-                postTranslate((left + right) / 2, (topY + bottom) / 2)
+                setScale(0.6f * max(areaBounds.width(), dp), 0.6f * max(areaBounds.height(), dp))
+                postTranslate(areaBounds.centerX(), areaBounds.centerY())
             })
         }
     }
@@ -427,7 +481,7 @@ class ReviewCardView @JvmOverloads constructor(
         canvas.drawRoundRect(cardRect, corner, corner, cardPaint)
 
         canvas.drawText(titleText, PAD_DP * dp, titleBaseline, titlePaint)
-        canvas.drawText(metaText, PAD_DP * dp, metaBaseline, metaPaint)
+        for ((n, line) in metaLines.withIndex()) canvas.drawText(line, PAD_DP * dp, metaBaselines[n], metaPaint)
         canvas.drawCircle(ringCentre.x, ringCentre.y, ringOval.width() / 2, ringTrack)
         card?.total?.let { total ->
             val sweep = (360f * total.toFloat() / 100f).coerceIn(0f, 360f)
@@ -439,13 +493,14 @@ class ReviewCardView @JvmOverloads constructor(
         for ((i, band) in bands.withIndex()) canvas.drawPath(band, bandPaints[i % 2])
         canvas.drawPath(bands[0], edgePaint)
         canvas.drawPath(axes, axisPaint)
-        if (vertices.size >= 2) {
+        if (!area.isEmpty) {
             for (width in GLOW_WIDTHS_DP) {
                 glowPaint.strokeWidth = width * dp
-                canvas.drawPath(shape, glowPaint)
+                canvas.drawPath(outline, glowPaint)
             }
-            if (shapeClosed) canvas.drawPath(shape, fillPaint)
-            canvas.drawPath(shape, shapeStroke)
+            canvas.drawPath(area, bodyPaint)
+            canvas.drawPath(area, fillPaint)
+            canvas.drawPath(outline, shapeStroke)
         }
         for (v in vertices) {
             canvas.drawCircle(v.x, v.y, DOT_DP * dp, dotPaint)
@@ -473,6 +528,8 @@ class ReviewCardView @JvmOverloads constructor(
 
     companion object {
         private const val DASH = "—"
+        /** Between the parts of the subtitle, as MainActivity.reviewCardSubtitle joins them. */
+        private const val SEPARATOR = " · "
         private const val MAX_WIDTH_DP = 420f
         private const val PAD_DP = 20f
         private const val PAD_TOP_DP = 20f
@@ -484,6 +541,8 @@ class ReviewCardView @JvmOverloads constructor(
         private const val MIN_RADIUS_DP = 72f
         /** From a vertex out to where its label is anchored. */
         private const val LABEL_GAP_DP = 24f
+        /** From the top label's number down to the radar's top corner. */
+        private const val TOP_LABEL_GAP_DP = 20f
         private const val LABEL_EDGE_DP = 12f
         private const val DOT_DP = 4.2f
         private val GLOW_WIDTHS_DP = floatArrayOf(14f, 9f, 5f)
