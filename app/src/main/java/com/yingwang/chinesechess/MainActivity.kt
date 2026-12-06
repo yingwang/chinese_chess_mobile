@@ -1068,6 +1068,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
+     * A new game is never the reviewed one, even with the same moves (a study solved the same
+     * way again): its review, and the card that comes up once at its end, are its own.
+     */
+    private fun forgetReview() {
+        review = null
+        reviewedMoves = null
+        reviewCardShownAtEnd = null
+        deepLooks.clear()
+        deepLooksTried.clear()
+    }
+
+    /**
      * Review → 本局评测: the card for the game on the board, at once when it has been reviewed,
      * otherwise when the review started here (or the one already running) is done.
      */
@@ -1111,21 +1123,30 @@ class MainActivity : AppCompatActivity() {
         reviewCardDialog?.dismiss()
         val dialog = Dialog(this, R.style.ChessCardDialog)
         val margin = (16 * resources.displayMetrics.density).toInt()
-        // In a window too short for the card (split screen), it scrolls rather than being cut off.
-        val scroller = ScrollView(this).apply {
+        // A tap around the card closes it, as one on it does. The layers that take those taps
+        // are only ways to close it, as Back is, not more items for a screen reader to read.
+        fun <T : View> closer(layer: T): T = layer.apply {
+            setOnClickListener { dialog.dismiss() }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        // The margin round the card is inside what scrolls: a ScrollView keeps every touch in
+        // it to itself, and taps on padding of its own would close nothing.
+        val margins = closer(FrameLayout(this)).apply {
             setPadding(margin, margin, margin, margin)
-            clipToPadding = false
             addView(view, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL
             ))
         }
-        val frame = FrameLayout(this).apply {
+        // In a window too short for the card (split screen), it scrolls rather than being cut off.
+        val scroller = ScrollView(this).apply {
+            addView(margins, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL
+            ))
+        }
+        val frame = closer(FrameLayout(this)).apply {
             addView(scroller, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
             ))
-            setOnClickListener { dialog.dismiss() }
-            // Only a way to close the card, as Back and the card itself are: not one more item to read.
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         view.setOnClickListener { dialog.dismiss() }
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -1471,6 +1492,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun beginNewGame(start: () -> Unit) {
         stopReview()
+        forgetReview()
         // Cleared here, not only when the position changes: a new game can open on the very
         // position a hint was given for (the first move of the last game).
         clearHint()
@@ -1503,6 +1525,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSolution(study: EndgameStudy) {
+        // The study is set up afresh for its solution: a review of the attempt is over with it.
+        stopReview()
+        forgetReview()
         gameController.showSolution(study)
         updateGameModeDisplay()
         updateReplayBar()
@@ -2173,6 +2198,7 @@ class MainActivity : AppCompatActivity() {
     private fun beginOnline(session: OnlineSession, moves: List<OnlineProtocol.WireMove>) {
         if (gameController.isInReplayMode()) exitReplay()
         stopReview()
+        forgetReview()
         // An online game opens on the same first position a hint may have been given for.
         clearHint()
         // The game on the board is given up for this one, as with any new game.
@@ -2434,6 +2460,7 @@ class MainActivity : AppCompatActivity() {
         onlineResultDialog = null
         if (gameController.isInReplayMode()) exitReplay()
         stopReview()
+        forgetReview()
         gameController.onlineClock = null
         gameController.setGameMode(GameMode.PLAYER_VS_AI, PieceColor.BLACK)
         gameController.startNewGame()

@@ -10,6 +10,7 @@ import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Region
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
@@ -168,7 +169,7 @@ class ReviewCardView @JvmOverloads constructor(
     private var titleText = ""
     private var titleBaseline = 0f
     private var metaLines = listOf("")
-    private val metaBaselines = FloatArray(2)
+    private var metaBaselines = FloatArray(1)
     private val ringCentre = PointF()
     private val ringOval = RectF()
     private var totalText = DASH
@@ -275,8 +276,8 @@ class ReviewCardView @JvmOverloads constructor(
         val header = max(ring, textBlock)
         val top = PAD_TOP_DP * dp
         titleBaseline = top + (header - textBlock) / 2 - titleMetrics.ascent
-        for (n in metaLines.indices) {
-            metaBaselines[n] = titleBaseline + titleMetrics.descent + 3f * dp - metaMetrics.ascent + n * metaHeight
+        metaBaselines = FloatArray(metaLines.size) { n ->
+            titleBaseline + titleMetrics.descent + 3f * dp - metaMetrics.ascent + n * metaHeight
         }
         ringCentre.set(w - pad - ring / 2, top + header / 2)
         val ringRadius = (RING_DP / 2 - RING_STROKE_DP / 2) * dp
@@ -385,24 +386,30 @@ class ReviewCardView @JvmOverloads constructor(
     }
 
     /**
-     * The subtitle in [width]: on one line from 12.5sp down to 11sp, then over two lines at a
-     * " · " between its parts (English on a narrow phone, or large text), down to 10sp, the end
-     * of a line cut short only past that. The result at the end of it stays in sight.
+     * The subtitle in [width]: on one line from 12.5sp down to 11sp; then over two lines broken
+     * at a " · " between its parts (English on a narrow phone, or large text), down to 10sp;
+     * then, at 10sp, over as many lines as it takes (very large text on a narrow phone). Only a
+     * part too long for a line of its own is cut short, so the result at the end stays in sight.
      */
     private fun arrangeSubtitle(width: Float) {
         fitSize(metaPaint, subtitle, width, sp(12.5f), sp(11f))
         val parts = subtitle.split(SEPARATOR)
-        metaLines = if (metaPaint.measureText(subtitle) <= width || parts.size < 2) listOf(subtitle)
-        else {
-            // As much on the first line as fits, the rest on the second.
-            var cut = parts.size - 1
-            while (cut > 1 && metaPaint.measureText(parts.take(cut).joinToString(SEPARATOR)) > width) cut--
-            listOf(parts.take(cut).joinToString(SEPARATOR), parts.drop(cut).joinToString(SEPARATOR))
+        // As much on each line as fits, the rest on the next.
+        fun wrap(): List<String> {
+            val lines = mutableListOf<String>()
+            for (part in parts) {
+                val joined = lines.lastOrNull()?.let { it + SEPARATOR + part }
+                if (joined != null && metaPaint.measureText(joined) <= width) lines[lines.size - 1] = joined
+                else lines += part
+            }
+            return lines
         }
-        while (metaPaint.textSize > sp(10f) && metaLines.any { metaPaint.measureText(it) > width }) {
+        var lines = wrap()
+        while (metaPaint.textSize > sp(10f) && (lines.size > 2 || lines.any { metaPaint.measureText(it) > width })) {
             metaPaint.textSize = max(sp(10f), metaPaint.textSize - 0.5f * dp)
+            lines = wrap()
         }
-        metaLines = metaLines.map { TextUtils.ellipsize(it, metaPaint, width, TextUtils.TruncateAt.END).toString() }
+        metaLines = lines.map { TextUtils.ellipsize(it, metaPaint, width, TextUtils.TruncateAt.END).toString() }
     }
 
     /**
@@ -410,7 +417,8 @@ class ReviewCardView @JvmOverloads constructor(
      * without one is left open, not bridged: a line from one neighbour to the other would
      * cross it well inside the radar, as if it had scored low. Each run of neighbouring axes
      * with scores is filled from the centre out and outlined along its outer edge alone; a
-     * score with no neighbour scored is its dot. The fill is lit from the shape's own centre.
+     * score with no neighbour scored is a spoke from the centre to its dot (a study's 残局 and
+     * 攻杀, say). The fill is lit from the shape's own centre.
      */
     private fun arrangeShape() {
         area.reset()
@@ -432,7 +440,13 @@ class ReviewCardView @JvmOverloads constructor(
                 // A run starts at an axis with a score after one without.
                 if (points[first] == null || points[(first + 4) % 5] != null) continue
                 val run = generateSequence(first) { (it + 1) % 5 }.takeWhile { points[it] != null }.map { points[it]!! }.toList()
-                if (run.size < 2) continue
+                if (run.size < 2) {
+                    // Nothing on either side to fill to: a spoke from the centre, so the score
+                    // still reads as a length, as the edges of a filled run do.
+                    outline.moveTo(centre.x, centre.y)
+                    outline.lineTo(run[0].x, run[0].y)
+                    continue
+                }
                 area.moveTo(centre.x, centre.y)
                 for (v in run) area.lineTo(v.x, v.y)
                 area.close()
@@ -493,11 +507,21 @@ class ReviewCardView @JvmOverloads constructor(
         for ((i, band) in bands.withIndex()) canvas.drawPath(band, bandPaints[i % 2])
         canvas.drawPath(bands[0], edgePaint)
         canvas.drawPath(axes, axisPaint)
-        if (!area.isEmpty) {
+        if (!outline.isEmpty) {
+            // The glow outside the shape only: inside, the body stands for the draft's blur, and
+            // the glow's inner half on top of it would darken a band along the edge.
+            canvas.save()
+            if (Build.VERSION.SDK_INT >= 26) {
+                canvas.clipOutPath(area)
+            } else {
+                @Suppress("DEPRECATION")
+                canvas.clipPath(area, Region.Op.DIFFERENCE)
+            }
             for (width in GLOW_WIDTHS_DP) {
                 glowPaint.strokeWidth = width * dp
                 canvas.drawPath(outline, glowPaint)
             }
+            canvas.restore()
             canvas.drawPath(area, bodyPaint)
             canvas.drawPath(area, fillPaint)
             canvas.drawPath(outline, shapeStroke)

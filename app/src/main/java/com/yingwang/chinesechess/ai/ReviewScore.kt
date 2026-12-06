@@ -15,10 +15,12 @@ import kotlin.math.pow
  * Only the player's own moves are scored, each by what it cost them ([Review.cost]): the share
  * of the game they held before it less the share they held after it. The two readings come
  * from separate shallow searches, good to a few percent either way, so a move may seem to
- * gain; such a gain counts down to [NOISE] at most, and an axis averages what its moves cost
- * and gained before its average is held at zero. Clamping each move at zero instead would
- * keep the misreadings that cost and drop the ones that gain, and the engine's own moves would
- * score some ten points short of 100, more in sharp middlegames than in quiet endings.
+ * gain; such a gain counts down to [NOISE] at most, and evens out what the axis's other
+ * misread moves cost before the axis's average is held at zero. Clamping each move at zero
+ * instead would keep the misreadings that cost and drop the ones that gain, and the engine's
+ * own moves would score some ten points short of 100, more in sharp middlegames than in quiet
+ * endings. A move the deeper search confirmed as a mistake or a blunder is no misreading: it
+ * counts in full, and nothing evens it out.
  *
  * A move is not scored when the game was decided before it (the player's share under
  * [DECIDED] or over 1 - [DECIDED], about ten pawns either way) and is still decided the same
@@ -28,12 +30,14 @@ import kotlin.math.pow
  * costs at most the whole game, never more, and a mate in 3 played as a mate in 5 costs
  * nothing.
  *
- * An endgame study is the exception: every one is a forced mate, decided from its first move,
- * and its goal is the mate within the moves it gives ([score]'s studyMoves). Its moves are
- * scored until the move that lets the mate go past the moves left, a 败着 that costs at least
- * [Review.BLUNDER]; the moves after it, in a study already lost, are not scored. See [slips].
- * The player of a study is the one mating, so its moves count in 攻杀, and in 防守 only out of
- * check, whatever a reading that does not yet see the mate makes of the position.
+ * An endgame study is judged by its goal instead, the mate within the moves it gives
+ * ([score]'s studyMoves), and not by the share: every study is a forced mate, decided from
+ * its first move, and the review's searches, which do not see a long mate and read a
+ * sacrifice on the way to it as a loss, would charge correct moves for their own misreadings.
+ * Its moves cost nothing up to the one that lost it (none, in a study solved: every move of it
+ * kept the mate in time), which costs at least [Review.BLUNDER] and is its one 败着; the moves
+ * after it, in a study already lost, are not scored. See [lostAt]. The player of a study is the
+ * one mating, so its moves count in 攻杀, and in 防守 only out of check.
  *
  * The five axes, each from the average cost of the moves that belong to it, put through [curve]:
  * - 开局, 中局, 残局 split the moves by the position each was played from. 残局 once the
@@ -51,11 +55,12 @@ import kotlin.math.pow
  * the ring is the average of the numbers around the radar.
  *
  * 失误 and 败着 are the moves the deeper search confirmed ([Review.Verdict.MISTAKE] and
- * [Review.Verdict.BLUNDER]), the ones the review marks on its graph, and in a study the move
- * that lost it. A 好棋 is the engine's own move played in a position that asked something: not
- * decided (in a study, not yet lost), with more than one legal move, not taking back on the
- * square where a piece was just taken, and costing under [GOOD_COST] (the engine's move should
- * cost nothing; more means the two searches disagree about it).
+ * [Review.Verdict.BLUNDER]), the ones the review marks on its graph. A study, whose moves are
+ * not judged by the share, has one at most: the move that lost it, a 败着. A 好棋 is the
+ * engine's own move played in a position that asked something: not decided (in a study, before
+ * the move that lost it), with more than one legal move, and not taking back on the square
+ * where a piece was just taken; outside a study it must also cost under [GOOD_COST] (the
+ * engine's move should cost nothing; more means the two searches disagree about it).
  *
  * A move played as a hint said (the hinted ones) is the engine's, not the player's: it is left
  * out of the card altogether, neither scored nor counted.
@@ -89,6 +94,13 @@ object ReviewScore {
 
     /** Average cost per move that halves a score: a mistake's worth ([Review.MISTAKE]). */
     const val HALF_COST = Review.MISTAKE
+
+    /**
+     * Moves to a mate that every reading the review takes sees: its shallowest search goes
+     * 8 plies (GameController's REVIEW_DEPTH), and a mate in 3 takes 5. A reading that shows
+     * no mate this near has none; one further off it may simply not see yet.
+     */
+    const val SEEN_MATE = 3
 
     data class Card(
         /** The score of each axis, in [Axis] order; null where none of the player's moves counted. */
@@ -130,7 +142,8 @@ object ReviewScore {
      * The card for [player]'s moves in the game played from [start] by [moves]. [redScores] are
      * the review's readings of each position, one more than there are moves, from red's side
      * (GameController.Analysis.evals, a side that has been mated reading as mated in one); a null
-     * leaves the moves into and out of that position unscored. [best] is the engine's move in
+     * leaves the moves into and out of that position unscored, outside a study (whose moves are
+     * not scored by them, see [lostAt]). [best] is the engine's move in
      * each position, and [verdicts] the moves the deeper search confirmed, by the position each
      * was played from. [hinted] are the moves, by the same index, played as a hint said. For an
      * endgame study [studyMoves] is the number of moves it gives the player to mate in.
@@ -146,66 +159,60 @@ object ReviewScore {
         studyMoves: Int? = null
     ): Card {
         val usualStart = Fen.format(start) == Fen.format(Board.createInitialBoard())
-        val costs = Axis.values().map { mutableListOf<Double>() }
+        // Per axis, what the moves cost that may be misread either way, and what those the
+        // deeper search confirmed (or the one that lost a study) cost, which nothing evens out.
+        val read = Axis.values().map { mutableListOf<Double>() }
+        val firm = Axis.values().map { mutableListOf<Double>() }
         var good = 0
-        val outcome = studyMoves?.let { outcome(start, moves, player, it) }
-        val lastMove = moves.indexOfLast { it.piece.color == player }
-        // In a study: the player's moves so far, whether the mate in the moves left was known
-        // to be there before the next one (as it is at the start), and the move that lost it.
-        var played = 0
-        var inTime = true
-        var lostAt: Int? = null
+        val lostAt = studyMoves?.let { lostAt(start, moves, redScores, player, hinted, it) }
         val position = start.copy()
         for ((i, move) in moves.withIndex()) {
             val mover = position.currentPlayer
-            if (move.piece.color != player) {
-                position.makeMoveInPlace(move)
-                continue
-            }
-            val before = redScores.getOrNull(i)?.let { forSide(it, mover) }
-            val after = redScores.getOrNull(i + 1)?.let { forSide(it, mover.opposite()) }
-            val own = i !in hinted
-            // A study still to play for: judged by its goal, not by the share.
-            val study = studyMoves != null && lostAt == null
-            if (studyMoves != null && outcome != null && lostAt == null) {
-                val left = studyMoves - played
-                if (before?.mate?.let { it in 1..left } == true) inTime = true
-                val mates = position.copy().also { it.makeMoveInPlace(move) }.getAllLegalMoves().isEmpty()
-                if (!mates && slips(outcome, left, inTime, before, after, last = i == lastMove)) lostAt = i
-                inTime = mates || after?.mate?.let { it < 0 && -it <= left - 1 } == true
-            }
-            played++
-            if (own && before != null && after != null && (studyMoves == null || study)) {
-                val held = Review.share(before)
-                val kept = 1.0 - Review.share(after)
-                val raw = Review.cost(before, after)
-                val slip = lostAt == i
-                val cost = if (slip) max(raw, Review.BLUNDER) else max(raw, -NOISE)
-                val decided = !study &&
-                    ((held <= DECIDED && kept <= DECIDED) || (held >= 1 - DECIDED && kept >= 1 - DECIDED))
-                if (!decided) {
-                    // A study's player is the one mating, whatever a reading short of the mate says.
-                    costs[phase(position, i / 2 + 1, usualStart).ordinal] += cost
-                    if ((!study && held < WORSE) || position.isInCheck(mover)) costs[Axis.DEFENCE.ordinal] += cost
-                    if (study || held > BETTER) costs[Axis.ATTACK.ordinal] += cost
+            if (move.piece.color == player && i !in hinted) {
+                val before = redScores.getOrNull(i)?.let { forSide(it, mover) }
+                val after = redScores.getOrNull(i + 1)?.let { forSide(it, mover.opposite()) }
+                val raw = if (before != null && after != null) Review.cost(before, after) else null
+                val engines = best.getOrNull(i)?.let { it.from == move.from && it.to == move.to } == true &&
+                    !retakes(moves, i) && position.getAllLegalMoves().size > 1
+                fun count(cost: Double, confirmed: Boolean, defence: Boolean, attack: Boolean) {
+                    val axes = if (confirmed) firm else read
+                    axes[phase(position, i / 2 + 1, usualStart).ordinal] += cost
+                    if (defence || position.isInCheck(mover)) axes[Axis.DEFENCE.ordinal] += cost
+                    if (attack) axes[Axis.ATTACK.ordinal] += cost
                 }
-                val engine = best.getOrNull(i)
-                val asked = if (study) !slip else held > DECIDED && held < 1 - DECIDED
-                if (engine != null && engine.from == move.from && engine.to == move.to &&
-                    asked && raw < GOOD_COST && !retakes(moves, i) && position.getAllLegalMoves().size > 1
-                ) good++
+                if (studyMoves != null) {
+                    // Up to the move that lost it, if one did: that one costs a blunder at least,
+                    // the ones before it nothing. Its player is the one mating: 攻杀.
+                    if (lostAt == null || i <= lostAt) {
+                        val slip = i == lostAt
+                        count(if (slip) max(raw ?: 0.0, Review.BLUNDER) else 0.0, slip, defence = false, attack = true)
+                        if (!slip && engines) good++
+                    }
+                } else if (before != null && after != null && raw != null) {
+                    val held = Review.share(before)
+                    val kept = 1.0 - Review.share(after)
+                    val decided = (held <= DECIDED && kept <= DECIDED) || (held >= 1 - DECIDED && kept >= 1 - DECIDED)
+                    val confirmed = verdicts[i] == Review.Verdict.MISTAKE || verdicts[i] == Review.Verdict.BLUNDER
+                    if (!decided) count(max(raw, -NOISE), confirmed, defence = held < WORSE, attack = held > BETTER)
+                    if (engines && held > DECIDED && held < 1 - DECIDED && raw < GOOD_COST) good++
+                }
             }
             position.makeMoveInPlace(move)
         }
-        val scores = costs.map { if (it.isEmpty()) null else curve(it.average()) }
-        // The move that lost a study is a 败着 whatever the deeper search made of it.
-        val judged = verdicts + listOfNotNull(lostAt).associateWith { Review.Verdict.BLUNDER }
+        val scores = Axis.values().map { axis ->
+            val misread = read[axis.ordinal]
+            val confirmed = firm[axis.ordinal]
+            val count = misread.size + confirmed.size
+            if (count == 0) null else curve((max(0.0, misread.sum()) + confirmed.sum()) / count)
+        }
+        // A study is not judged by the share the deeper search judged its moves by.
+        val judged = if (studyMoves == null) verdicts else listOfNotNull(lostAt).associateWith { Review.Verdict.BLUNDER }
         fun confirmed(verdict: Review.Verdict) = judged.count { (i, v) ->
             v == verdict && i !in hinted && moves.getOrNull(i)?.piece?.color == player
         }
         return Card(
             scores = scores,
-            moves = costs.map { it.size },
+            moves = Axis.values().map { read[it.ordinal].size + firm[it.ordinal].size },
             total = scores.filterNotNull().takeIf { it.isNotEmpty() }?.average(),
             good = good,
             mistakes = confirmed(Review.Verdict.MISTAKE),
@@ -213,43 +220,61 @@ object ReviewScore {
         )
     }
 
-    /** How a study went, by its moves: mated in time, out of moves without mate, or neither yet. */
-    private enum class Outcome { SOLVED, FAILED, OPEN }
-
-    private fun outcome(start: Board, moves: List<Move>, player: PieceColor, studyMoves: Int): Outcome {
+    /**
+     * The move that lost a study of [studyMoves] moves for [player] to mate in, by the
+     * readings ([score]'s): null when none did, as in a study solved, where every move kept the
+     * mate in time, whatever a reading made of it.
+     *
+     * A move lost the study when the mate in the moves left was known to be there before it
+     * (as it is at the start, and again wherever a reading shows it) and the reading after it
+     * has the mate gone ([gone]). A move played as a hint said is the engine's and is passed
+     * over. A study lost with no such move found (its moves ran out, or the player was mated)
+     * was lost on the player's own last move: the mate was still not there when it was played.
+     */
+    private fun lostAt(
+        start: Board,
+        moves: List<Move>,
+        redScores: List<PikafishEngine.Score?>,
+        player: PieceColor,
+        hinted: Set<Int>,
+        studyMoves: Int
+    ): Int? {
         val end = start.copy().also { board -> moves.forEach { board.makeMoveInPlace(it) } }
-        return when {
-            moves.lastOrNull()?.piece?.color == player && end.getAllLegalMoves().isEmpty() -> Outcome.SOLVED
-            moves.count { it.piece.color == player } >= studyMoves -> Outcome.FAILED
-            else -> Outcome.OPEN
+        val over = end.getAllLegalMoves().isEmpty()
+        if (over && moves.lastOrNull()?.piece?.color == player) return null
+        var played = 0
+        var inTime = true
+        val position = start.copy()
+        for ((i, move) in moves.withIndex()) {
+            val mover = position.currentPlayer
+            position.makeMoveInPlace(move)
+            if (move.piece.color != player) continue
+            val left = studyMoves - played++
+            val before = redScores.getOrNull(i)?.let { forSide(it, mover) }
+            val after = redScores.getOrNull(i + 1)?.let { forSide(it, mover.opposite()) }
+            if (before?.mate?.let { it in 1..left } == true) inTime = true
+            if (inTime && i !in hinted && after != null && gone(after, left)) return i
+            inTime = after?.mate?.let { it < 0 && -it <= left - 1 } == true
         }
+        val lost = over || played >= studyMoves
+        return if (lost) moves.indices.lastOrNull { moves[it].piece.color == player && it !in hinted } else null
     }
 
     /**
-     * Whether a move of a study, one that does not mate, with [left] of the study's moves to go
-     * before it, is the one that lost it. Never in a study that was solved: every move of it
-     * kept the mate in time, whatever a shallow reading made of it. Otherwise a move played
-     * with the mate known to be in time ([inTime]) after which the reading ([after], from the
-     * opponent's side) has it gone: a mate further off than the moves left, a mate the other
-     * way, or, with no mate in sight, a mistake's worth of the game lost ([before] is the
-     * player's reading). A failed study with no such move lost on its [last] one: the moves ran
-     * out on it, the mate still not there. A reading that merely does not see a mate is no sign
-     * of one gone: a long study's mate is beyond the review search at first.
+     * Whether the reading [after] a move of a study, from the opponent's side, has the study's
+     * mate gone, with [left] of its moves to go before the move: the opponent mates; or, with
+     * so few to go that a mate in time is in sight of any reading ([SEEN_MATE]), it shows none
+     * in time. With more to go, a reading that shows no mate, or a slower one, may only not see
+     * the mate yet: a long study's mate is beyond the review's searches at first, and a
+     * sacrifice on the way to it reads as a loss.
      */
-    private fun slips(
-        outcome: Outcome,
-        left: Int,
-        inTime: Boolean,
-        before: PikafishEngine.Score?,
-        after: PikafishEngine.Score?,
-        last: Boolean
-    ): Boolean {
-        if (outcome == Outcome.SOLVED) return false
-        val gone = after != null && when (val mate = after.mate) {
-            null -> before != null && Review.cost(before, after) >= Review.MISTAKE
-            else -> mate >= 0 || -mate > left - 1
+    private fun gone(after: PikafishEngine.Score, left: Int): Boolean {
+        val mate = after.mate
+        return when {
+            mate != null && mate > 0 -> true
+            left - 1 > SEEN_MATE -> false
+            else -> mate == null || -mate > left - 1
         }
-        return (inTime && gone) || (outcome == Outcome.FAILED && (last || left <= 1))
     }
 
     /** A red-side reading as [side] sees it. */
