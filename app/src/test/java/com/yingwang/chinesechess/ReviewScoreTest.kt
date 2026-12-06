@@ -259,16 +259,17 @@ class ReviewScoreTest {
         val (o, m, e) = phases
         // All in the opening: the last of four is the ending, the one before it the middlegame.
         assertEquals(listOf(o, o, m, e), ReviewScore.phases(listOf(o, o, o, o)))
-        // A game that ended before an endgame was reached: its last third is its ending.
-        assertEquals(listOf(o, o, o, m, e, e), ReviewScore.phases(listOf(o, o, o, m, m, m)))
+        // A game that ended before an endgame was reached is cut in three: its last third is its ending.
+        assertEquals(listOf(o, o, m, m, e, e), ReviewScore.phases(listOf(o, o, o, m, m, m)))
         // A game from a set position: its first third is its opening.
         assertEquals(listOf(o, m, e), ReviewScore.phases(listOf(m, m, e)))
         // Neither an opening nor an ending: thirds, the first rounded up (3k < 7 for k up to 2).
         assertEquals(listOf(o, o, o, m, m, e, e), ReviewScore.phases(List(7) { m }))
         assertEquals(listOf(o, m, e), ReviewScore.phases(listOf(e, e, e)))
-        // The opening went straight into an endgame: the third in the middle is the middlegame,
-        // and the opening move after it is still one.
-        assertEquals(listOf(o, o, m, m, o, e), ReviewScore.phases(listOf(o, o, o, o, o, e)))
+        // The opening went straight into an endgame: cut in three too, so no opening move
+        // comes after a middlegame one.
+        assertEquals(listOf(o, o, m, m, e, e), ReviewScore.phases(listOf(o, o, o, o, o, e)))
+        assertEquals(listOf(o, o, m, m, e, e), ReviewScore.phases(listOf(o, e, e, e, e, e)))
         // A game with all three is left as it is.
         assertEquals(listOf(o, m, e, e), ReviewScore.phases(listOf(o, m, e, e)))
         assertEquals(listOf(o, m, m, m, m, e), ReviewScore.phases(listOf(o, m, m, m, m, e)))
@@ -293,14 +294,15 @@ class ReviewScoreTest {
         assertTrue(four.moves.all { it > 0 })
 
         // Rounds 8 to 13, the only ones with readings: three moves in the opening and three in
-        // the middlegame, none in an endgame. The last two stand as the ending.
+        // the middlegame, none in an endgame. Cut in three by the order played: two, two and two.
         val six = score(
             initial, shuffle(initial, 26),
             List<PikafishEngine.Score?>(14) { null } + levelBut(0, 0, 0, 15, 30, 50).dropLast(1) + null
         )
-        assertEquals(listOf(3, 1, 2), phases.map { six.movesIn(it) })
+        assertEquals(listOf(2, 2, 2), phases.map { six.movesIn(it) })
         assertEquals(100.0, six[Axis.OPENING]!!, 1e-9)
-        assertEquals(accuracy(0, -15), six[Axis.MIDDLEGAME]!!, 1e-9)
+        assertEquals(combine(100.0, accuracy(0, -15)), six[Axis.MIDDLEGAME]!!, 1e-9)
+        assertEquals(90.52, six[Axis.MIDDLEGAME]!!, 0.005)
         assertEquals(combine(accuracy(0, -30), accuracy(0, -50)), six[Axis.ENDGAME]!!, 1e-9)
         assertEquals(40.73, six[Axis.ENDGAME]!!, 0.005)
 

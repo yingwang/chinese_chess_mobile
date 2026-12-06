@@ -262,26 +262,26 @@ object ReviewScore {
 
     /**
      * The phase each scored move of a game counts in, from the phase of the position each was
-     * played from ([natural], by [phase], in the order played). With three scored moves or more,
-     * a phase that has none is given a third of them, in this order: 残局 the last third, when
-     * the game ended before an endgame was reached; then 开局 the first third, as in a game from
-     * a set position; then 中局 the third between them. Move k of n, from 0, is in the first
-     * third when 3k < n and in the last when 3k >= 2n. The phases of a game come in their order
-     * (no piece comes back, and the rounds go on), so every phase has a move then, and each
-     * move still counts in one. With fewer than three the phases are left as they are. A study
-     * is not put through this ([score]).
+     * played from ([natural], by [phase], in the order played). A game that has moves in all
+     * three phases keeps them. One with three scored moves or more that lacks a phase (it ended
+     * before an endgame was reached, it went from the opening straight into an ending, it began
+     * from a set position) is cut in three by the order played instead: move k of n, from 0, is
+     * in the opening when 3k < n, in the endgame when 3k >= 2n, in the middlegame between them.
+     * So its last third is its ending and its first its opening, every phase has a move, and
+     * no opening move comes after a middlegame one. With fewer than three scored moves the
+     * phases are left as they are. A study is not put through this ([score]).
      */
     fun phases(natural: List<Axis>): List<Axis> {
         val n = natural.size
-        if (n < 3) return natural
-        val phases = natural.toMutableList()
-        fun fill(phase: Axis, third: (Int) -> Boolean) {
-            if (phase !in phases) for (k in 0 until n) if (third(k)) phases[k] = phase
+        val complete = Axis.OPENING in natural && Axis.MIDDLEGAME in natural && Axis.ENDGAME in natural
+        if (n < 3 || complete) return natural
+        return List(n) { k ->
+            when {
+                3 * k < n -> Axis.OPENING
+                3 * k >= 2 * n -> Axis.ENDGAME
+                else -> Axis.MIDDLEGAME
+            }
         }
-        fill(Axis.ENDGAME) { k -> 3 * k >= 2 * n }
-        fill(Axis.OPENING) { k -> 3 * k < n }
-        fill(Axis.MIDDLEGAME) { k -> 3 * k >= n && 3 * k < 2 * n }
-        return phases
     }
 
     /**
