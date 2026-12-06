@@ -94,8 +94,8 @@ import kotlin.math.min
  * [GOOD_COST] of the game ([Review.cost]: the engine's move should cost nothing; more means
  * the two searches disagree about it).
  *
- * A move played as a hint said (the hinted ones) is the engine's, not the player's: it is left
- * out of the card altogether, neither scored nor counted.
+ * A move played as a hint said is scored like any other: the card does not ask where a move
+ * came from.
  */
 object ReviewScore {
     enum class Axis { OPENING, MIDDLEGAME, ENDGAME, DEFENCE, ATTACK }
@@ -163,7 +163,7 @@ object ReviewScore {
          * The moves judged mistakes and blunders, by the position each was played from, for the
          * review to mark the moves the card counts: in a game the deeper search's verdicts as
          * they came; in a study the move that lost it, a blunder, and none in a study solved.
-         * [mistakes] and [blunders] count the player's own among them, the hinted ones aside.
+         * [mistakes] and [blunders] count the player's own among them.
          */
         val judged: Map<Int, Review.Verdict>
     ) {
@@ -225,7 +225,7 @@ object ReviewScore {
      * leaves the moves into and out of that position unscored, outside a study (whose moves are
      * not scored by them, see [lostAt]). [best] is the engine's move in
      * each position, and [verdicts] the moves the deeper search confirmed, by the position each
-     * was played from. [hinted] are the moves, by the same index, played as a hint said. For an
+     * was played from. For an
      * endgame study [studyMoves] is the number of moves it gives the player to mate in, and
      * [lost] says the game's result went against the player (its winner is not the player: they
      * checked or chased perpetually, or it was drawn by repetition), which neither the board nor
@@ -238,7 +238,6 @@ object ReviewScore {
         best: List<Move?>,
         verdicts: Map<Int, Review.Verdict>,
         player: PieceColor,
-        hinted: Set<Int> = emptySet(),
         studyMoves: Int? = null,
         lost: Boolean = false
     ): Card {
@@ -247,11 +246,11 @@ object ReviewScore {
         val all = mutableListOf<Double>()
         val byAxis = Axis.values().map { mutableListOf<Double>() }
         var good = 0
-        val lostAt = studyMoves?.let { lostAt(start, moves, redScores, player, hinted, it, lost) }
+        val lostAt = studyMoves?.let { lostAt(start, moves, redScores, player, it, lost) }
         val position = start.copy()
         for ((i, move) in moves.withIndex()) {
             val mover = position.currentPlayer
-            if (move.piece.color == player && i !in hinted) {
+            if (move.piece.color == player) {
                 val before = redScores.getOrNull(i)?.let { forSide(it, mover) }
                 val after = redScores.getOrNull(i + 1)?.let { forSide(it, mover.opposite()) }
                 val engines = best.getOrNull(i)?.let { it.from == move.from && it.to == move.to } == true &&
@@ -288,7 +287,7 @@ object ReviewScore {
         // A study is not judged by the share the deeper search judged its moves by.
         val judged = if (studyMoves == null) verdicts else listOfNotNull(lostAt).associateWith { Review.Verdict.BLUNDER }
         fun confirmed(verdict: Review.Verdict) = judged.count { (i, v) ->
-            v == verdict && i !in hinted && moves.getOrNull(i)?.piece?.color == player
+            v == verdict && moves.getOrNull(i)?.piece?.color == player
         }
         return Card(
             scores = byAxis.map { combine(it) },
@@ -308,8 +307,7 @@ object ReviewScore {
      *
      * A move lost the study when the mate in the moves left was known to be there before it
      * (as it is at the start, and again wherever a reading shows it) and the reading after it
-     * has the mate gone ([gone]). A move played as a hint said is the engine's and is passed
-     * over. A study lost with no such move found (its moves ran out, the player was mated, or
+     * has the mate gone ([gone]). A study lost with no such move found (its moves ran out, the player was mated, or
      * its result went against them, [lost]: a perpetual check loses with the mate perhaps still
      * on the board) was lost on the player's own last move: the mate was still not there when
      * it was played.
@@ -319,7 +317,6 @@ object ReviewScore {
         moves: List<Move>,
         redScores: List<PikafishEngine.Score?>,
         player: PieceColor,
-        hinted: Set<Int>,
         studyMoves: Int,
         lost: Boolean
     ): Int? {
@@ -337,11 +334,11 @@ object ReviewScore {
             val before = redScores.getOrNull(i)?.let { forSide(it, mover) }
             val after = redScores.getOrNull(i + 1)?.let { forSide(it, mover.opposite()) }
             if (before?.mate?.let { it in 1..left } == true) inTime = true
-            if (inTime && i !in hinted && after != null && gone(after, left)) return i
+            if (inTime && after != null && gone(after, left)) return i
             inTime = after?.mate?.let { it < 0 && -it <= left - 1 } == true
         }
         val failed = lost || over || played >= studyMoves
-        return if (failed) moves.indices.lastOrNull { moves[it].piece.color == player && it !in hinted } else null
+        return if (failed) moves.indices.lastOrNull { moves[it].piece.color == player } else null
     }
 
     /**

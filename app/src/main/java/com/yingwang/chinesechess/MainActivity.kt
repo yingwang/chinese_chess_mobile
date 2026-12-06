@@ -1168,7 +1168,6 @@ class MainActivity : AppCompatActivity() {
             gameController.getInitialBoard(), gameController.getMoveHistory(),
             analysis.evals.map { e -> e?.let { PikafishEngine.Score(cp = it.cpRed, mate = it.mateRed) } },
             analysis.best, analysis.verdicts, player,
-            hinted = gameController.hintedMoves(),
             studyMoves = gameController.getEndgame()?.mateIn,
             // A study lost by 长将 has moves on the board and moves to play: only its result says so.
             lost = gameController.result()?.let { it.winner != player } == true
