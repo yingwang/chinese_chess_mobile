@@ -107,6 +107,13 @@ class GameController(
      */
     var savedChallenge: Boolean? = null
         private set
+    /**
+     * Whether any AI move of this game came from the built-in 3-ply search ([fallbackAI]) because
+     * the engine was unavailable. Every level plays the same then, so a challenge game is not
+     * rated. Kept with a saved game; a save from an earlier version reads as false.
+     */
+    var fallbackPlayed = false
+        private set
 
     private var moveHistory = mutableListOf<Move>()
     private var positionHashes = mutableListOf<Long>()
@@ -172,6 +179,7 @@ class GameController(
         gameOver = false
         lastResult = null
         savedChallenge = null
+        fallbackPlayed = false
         replayMode = false
         endgame = null
         board = Board.createInitialBoard()
@@ -273,6 +281,7 @@ class GameController(
         gameOver = false
         lastResult = null
         savedChallenge = null
+        fallbackPlayed = false
         replayMode = false
         endgame = null
         gameMode = GameMode.ONLINE
@@ -416,6 +425,12 @@ class GameController(
 
     fun makeAIMove() {
         if (gameOver || replayMode || !shouldAIMove() || board.isCheckmate() || board.isStalemate()) return
+        // Two AIs do not play on while the app is out of sight (moves, sounds and the engine all
+        // going on unwatched); the game waits and continues when the app is back (setInForeground).
+        if (gameMode == GameMode.AI_VS_AI && !inForeground) {
+            aiVsAiPaused = true
+            return
+        }
         // The AI's turn comes before looking back over the game.
         interruptBackground()
         // Taken now, not when the coroutine starts: a game set up in the same breath (a study, or
@@ -429,7 +444,11 @@ class GameController(
             try {
                 if (generation != gameGeneration) return@launch
                 val thinkStart = System.currentTimeMillis()
-                var (move, score) = searchBestMove(null)
+                val found = searchBestMove(null)
+                var move = found.move
+                var score = found.score
+                // Whether the built-in search stood in for the engine in this turn (see fallbackPlayed).
+                var fallback = found.fallback
                 // A new game, an undo or a replay came meanwhile: this move is for a board gone.
                 if (generation != gameGeneration || board.currentPlayer != sideToMove) return@launch
 
@@ -455,10 +474,11 @@ class GameController(
                     val fresh = legal.filter { timesSeenAfter(it) == 0 && !looksLikeShuffling(it, sideToMove) }
                     val candidates = if (fresh.isNotEmpty() || !loses) fresh
                         else legal.filter { it != move && repetitionAfter(it)?.winner != sideToMove.opposite() }
-                    val (alternative, altScore) = searchBestMove(candidates)
-                    if (alternative != null && (repeated != null || acceptableAlternative(score, altScore))) {
-                        move = alternative
-                        score = altScore
+                    val alternative = searchBestMove(candidates)
+                    fallback = fallback || alternative.fallback
+                    if (alternative.move != null && (repeated != null || acceptableAlternative(score, alternative.score))) {
+                        move = alternative.move
+                        score = alternative.score
                     }
                 }
 
@@ -468,6 +488,9 @@ class GameController(
                     val elapsed = System.currentTimeMillis() - thinkStart
                     if (elapsed < MIN_THINK_MS) delay(MIN_THINK_MS - elapsed)
                     if (generation == gameGeneration && board.currentPlayer == sideToMove) {
+                        // Noted before the move is played: a move that ends the game has its
+                        // result shown at once, and the result reads this.
+                        if (fallback) fallbackPlayed = true
                         // The root score of the search is the engine's view of the line it chose.
                         onEvaluationUpdated?.invoke(toRedPerspective(score, sideToMove))
                         applyAIMove(move)
@@ -502,11 +525,17 @@ class GameController(
     }
 
     /**
-     * Engine search, optionally restricted to [candidates]; null means every legal move.
-     * Returns the move and, when Pikafish produced it, its root score for the side to move.
+     * The AI's move from [searchBestMove], with its root score for the side to move when Pikafish
+     * produced it; [fallback] when the engine was unavailable and the built-in search found it.
      */
-    private suspend fun searchBestMove(candidates: List<Move>?): Pair<Move?, PikafishEngine.Score?> {
-        if (candidates != null && candidates.isEmpty()) return null to null
+    private class AISearch(val move: Move?, val score: PikafishEngine.Score?, val fallback: Boolean = false)
+
+    /**
+     * Engine search, optionally restricted to [candidates]; null means every legal move.
+     * Says whether the built-in search had to stand in, so the game can be left unrated.
+     */
+    private suspend fun searchBestMove(candidates: List<Move>?): AISearch {
+        if (candidates != null && candidates.isEmpty()) return AISearch(null, null)
         // An endgame study is only a study against the best defence, whatever the level.
         val depth = when {
             inEndgame -> ENDGAME_DEFENCE_DEPTH
@@ -524,8 +553,8 @@ class GameController(
             val move = foregroundSearch { engine.findBestMove(board, depth = depth, moveTimeMs = timeMs, searchMoves = candidates) }
             if (move != null) move to engine.lastScore else null
         }
-        if (fromEngine != null) return fromEngine
-        return fallbackAI.findBestMove(board, moveHistory, allowedMoves = candidates) to null
+        if (fromEngine != null) return AISearch(fromEngine.first, fromEngine.second)
+        return AISearch(fallbackAI.findBestMove(board, moveHistory, allowedMoves = candidates), null, fallback = true)
     }
 
     private fun toRedPerspective(score: PikafishEngine.Score?, sideToMove: PieceColor): Evaluation? {
@@ -736,6 +765,7 @@ class GameController(
         gameOver = false
         lastResult = null
         savedChallenge = null
+        fallbackPlayed = false
         replayMode = false
         endgame = study
         board = Fen.parse(study.fen)
@@ -818,9 +848,16 @@ class GameController(
         replayIndex = 0
         syncClock()
         onBoardUpdated?.invoke(board)
+        // The evaluation shown is of the last position looked at in the replay: cleared, then
+        // read again for the game (the AI's move reports its own), so it is not left standing
+        // as if it were the game's.
+        onEvaluationUpdated?.invoke(null)
         // Pick the game up where it stopped: the AI moves on if it is its turn.
         if (!gameOver && !board.isCheckmate() && !board.isStalemate() && shouldAIMove()) makeAIMove()
-        else scheduleBackgroundAnalysis()
+        else {
+            refreshEvaluation()
+            scheduleBackgroundAnalysis()
+        }
     }
 
     fun isInReplayMode() = replayMode
@@ -876,10 +913,6 @@ class GameController(
             onMoveCompleted?.invoke(lastReplayMove)
         }
         refreshEvaluation(tempBoard)
-    }
-
-    fun getAIStats(): String {
-        return "Difficulty: $difficulty, Engine: ${if (pikafishEngine != null) "Pikafish" else "fallback"}"
     }
 
     fun getGameMode(): GameMode = gameMode
@@ -959,6 +992,8 @@ class GameController(
             // Kept with the game, so a change of the setting afterwards does not make a practice
             // game (hints, take-backs) count, or a challenge game stop counting.
             json.put(KEY_CHALLENGE, challenge)
+            // A key of its own, which older versions ignore and older saves lack (read as false).
+            json.put(KEY_FALLBACK_PLAYED, fallbackPlayed)
             clock.writeTo(json)
             // The one total that saves before 2.4.8 kept, for an older version reading this one.
             json.put("elapsedMs", clock.total())
@@ -995,6 +1030,9 @@ class GameController(
         notes.clear()
         gameOver = false
         lastResult = null
+        fallbackPlayed = false
+        // The evaluation on show is of the game this one replaces.
+        onEvaluationUpdated?.invoke(null)
         try {
             val prefs = context.getSharedPreferences("chess_save", Context.MODE_PRIVATE)
             val jsonStr = prefs.getString("saved_game", null) ?: return false
@@ -1005,6 +1043,7 @@ class GameController(
             aiColor = PieceColor.valueOf(json.getString("aiColor"))
             // Absent from a save before 2.6.1: the setting decides, as it did then.
             savedChallenge = if (json.has(KEY_CHALLENGE)) json.optBoolean(KEY_CHALLENGE) else null
+            fallbackPlayed = savedFallbackPlayed(json)
 
             // Replay all moves from where the game started
             board = json.optString("initialFen").takeIf { it.isNotEmpty() }?.let { Fen.parse(it) }
@@ -1088,6 +1127,11 @@ class GameController(
 
         /** Whether a saved game is a challenge game (see [savedChallenge]). */
         private const val KEY_CHALLENGE = "challenge"
+        /** Whether a saved game had a move from the built-in search (see [fallbackPlayed]). */
+        internal const val KEY_FALLBACK_PLAYED = "fallbackPlayed"
+
+        /** [fallbackPlayed] as saved with a game; false for a save from before it was kept. */
+        internal fun savedFallbackPlayed(json: JSONObject): Boolean = json.optBoolean(KEY_FALLBACK_PLAYED, false)
 
         /**
          * How the game stands on [board], reached from [start] by [moves] through the positions
@@ -1139,15 +1183,38 @@ class GameController(
     private var backgroundJob: Job? = null
     private var backgroundSearching = false
     private var backgroundAllowed = true
+    /** Whether the app is in sight (see [setInForeground]). */
+    private var inForeground = true
+    /** An AI-vs-AI game held still while the app was out of sight; it plays on once the app is back. */
+    private var aiVsAiPaused = false
 
     /**
      * Called as the app goes to the background and comes back: the clocks stop and pick up again
      * where they were, and the engine does no work of its own while the app is out of sight.
+     * Two AIs playing each other stop too, and go on from the position on the board on return:
+     * they used to play the game out in the background, with every move's sound.
      */
     fun setInForeground(inForeground: Boolean) {
+        this.inForeground = inForeground
         clock.setPaused(!inForeground)
         backgroundAllowed = inForeground
-        if (inForeground) scheduleBackgroundAnalysis() else interruptBackground()
+        if (inForeground) {
+            scheduleBackgroundAnalysis()
+            if (aiVsAiPaused) {
+                aiVsAiPaused = false
+                makeAIMove()
+            }
+        } else {
+            interruptBackground()
+            if (gameMode == GameMode.AI_VS_AI && !gameOver && !replayMode) {
+                // The move being worked out is dropped (its search stopped, so the engine rests),
+                // and so is the next one waiting out the pause between moves: both check the
+                // generation before they play (makeAIMove, applyAIMove).
+                gameGeneration++
+                stopForegroundSearch()
+                aiVsAiPaused = true
+            }
+        }
     }
 
     private fun positionAfter(index: Int): Board {

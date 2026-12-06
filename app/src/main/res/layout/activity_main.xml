@@ -377,6 +377,8 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
+        <!-- No top or bottom padding: the background's 10dp each way left the buttons 28dp of the
+             bar's 48 to be tapped on. The sides keep the background's padding. -->
         <LinearLayout
             android:id="@+id/replayBar"
             android:layout_width="match_parent"
@@ -384,6 +386,8 @@
             android:background="@drawable/info_panel_background"
             android:gravity="center_vertical"
             android:orientation="horizontal"
+            android:paddingTop="0dp"
+            android:paddingBottom="0dp"
             android:visibility="gone">
 
             <TextView
@@ -459,10 +463,11 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@+id/belowBoard">
 
-        <!-- Step straight between the moves marked on the graph. -->
+        <!-- Step straight between the moves marked on the graph. 48dp to tap on, as the replay
+             bar; the 12dp more come out of the graph under it, so the panel keeps its height. -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="48dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 

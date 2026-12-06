@@ -122,6 +122,9 @@ class PikafishEngine(private val context: Context) : Closeable {
         if (searchMoves != null && searchMoves.isEmpty()) return@search null
 
         val fen = boardToFen(board)
+        // A move found by time (the top level, a hint) may use all the table holds; one held to
+        // a depth starts from a clean table (see freshTableFor).
+        if (moveTimeMs > 0) tableFromDepthSearchOf = null else freshTableFor(fen)
         sendCommand("position fen $fen")
 
         val goCmd = buildString {
@@ -151,8 +154,10 @@ class PikafishEngine(private val context: Context) : Closeable {
     ): List<Pair<Move, Score>> = search<List<Pair<Move, Score>>>(emptyList()) {
         if (searchMoves != null && searchMoves.isEmpty()) return@search emptyList()
 
+        val fen = boardToFen(board)
+        freshTableFor(fen)
         sendCommand("setoption name MultiPV value $multiPv")
-        sendCommand("position fen ${boardToFen(board)}")
+        sendCommand("position fen $fen")
         sendGo(buildString {
             append("go depth $depth")
             if (searchMoves != null) {
@@ -206,6 +211,7 @@ class PikafishEngine(private val context: Context) : Closeable {
      * after every move without a visible pause.
      */
     suspend fun evaluate(board: Board, depth: Int = 10): Score? = search<Score?>(null) {
+        tableFromDepthSearchOf = null
         sendCommand("position fen ${boardToFen(board)}")
         sendGo("go depth $depth")
         readUntilBestMove()
@@ -219,10 +225,31 @@ class PikafishEngine(private val context: Context) : Closeable {
      */
     suspend fun analyse(board: Board, depth: Int = 0, moveTimeMs: Long = 0): Pair<Score?, Move?> = search<Pair<Score?, Move?>>(null to null) {
         lastScore = null
+        tableFromDepthSearchOf = null
         sendCommand("position fen ${boardToFen(board)}")
         sendGo(if (moveTimeMs > 0) "go movetime $moveTimeMs" else "go depth $depth")
         val uci = readUntilBestMove()
         lastScore to uci?.takeIf { it != "(none)" }?.let { uciToMove(it, board) }
+    }
+
+    /**
+     * The position whose depth-held AI search last filled the hash table; null once any other
+     * search (the background analysis, the evaluation, a search by time) has added to it.
+     */
+    private var tableFromDepthSearchOf: String? = null
+
+    /**
+     * Clears the hash table before an AI search held to a depth, so a level plays at the depth it
+     * names. The background analysis searches to depth 12 on this same process while the player
+     * thinks, and a depth-3 search that met those entries could play above its level. Clear Hash
+     * rather than ucinewgame: it is the one thing wanted, and like any option it is carried out
+     * before the engine reads the `go` after it, so no isready round trip is needed. The second
+     * search of the same position that steers off a repetition keeps the table, which then holds
+     * only that same depth-held search.
+     */
+    private fun freshTableFor(fen: String) {
+        if (tableFromDepthSearchOf != fen) sendCommand("setoption name Clear Hash")
+        tableFromDepthSearchOf = fen
     }
 
     // A `stop` the engine receives while it is idle is ignored, and one sent the moment a search

@@ -67,6 +67,19 @@ class OnlineSession private constructor(
 
     var opponentJoined = false
         private set
+    /**
+     * The friend has left the room for good, not just lost the connection: their seat keeps its
+     * uid but no longer has `connected` (see [leave]). Offline (`connected` false) is not leaving:
+     * the app is in the background, or the network dropped, and they will be back for the result.
+     */
+    var opponentLeft = false
+        private set
+    /**
+     * The friend's seat was taken when the room was read on [resume]. A player coming back to a
+     * finished game gets its result at once and may leave before the seat listener has reported
+     * ([opponentJoined] still false); without this, [leave] took that room for one nobody joined.
+     */
+    private var opponentSeatedAtResume = false
     var connected = false
         private set
     var status: String? = null
@@ -141,6 +154,7 @@ class OnlineSession private constructor(
                 if (startedAt == null) handler.postDelayed(startIfStalled, START_GRACE_MS)
                 listener?.onOpponentJoined()
             }
+            opponentLeft = RoomExit.seatLeft(joined, snap.hasChild("connected"))
             listener?.onOpponentConnected(if (joined) snap.child("connected").value == true else null)
         }
         listen(game.child("moves")) { snap -> listener?.onMoves(OnlineProtocol.decodeMoves(snap.value)) }
@@ -190,19 +204,30 @@ class OnlineSession private constructor(
     fun resign() = sendResult(WireResult(OnlineProtocol.ResultType.RESIGN, opponentColor))
 
     /**
-     * Leaves the room: no longer present, listeners off. A room still waiting for the friend is
-     * deleted. A finished one is cleared away by whoever leaves last, i.e. when the friend has
-     * already gone; the presence write that would otherwise follow the deletion is cancelled first.
+     * Leaves the room for good: listeners off, the presence write queued for a lost connection
+     * cancelled. A room still waiting for the friend is deleted. A finished one is cleared away by
+     * whoever leaves last, i.e. when the friend has left too ([opponentLeft]); it used to go when
+     * the friend was merely offline, who then came back to no room and never saw how it ended.
+     * Otherwise this seat drops `connected`, which marks it as left (the rules allow no new field
+     * under a seat; see [RoomExit]); the friend's app reads that as offline, as before.
      */
-    suspend fun leave(roomFinished: Boolean, opponentGone: Boolean) {
+    suspend fun leave(roomFinished: Boolean) {
         stop()
         try {
             withTimeout(NETWORK_TIMEOUT_MS) {
                 mySeat.child("connected").onDisconnect().cancel().await()
-                if (!opponentJoined || (roomFinished && opponentGone)) {
+                if (RoomExit.deletesRoom(opponentJoined || opponentSeatedAtResume, roomFinished, opponentLeft)) {
                     game.removeValue().await()
                 } else {
-                    mySeat.child("connected").setValue(false).await()
+                    try {
+                        mySeat.child("connected").removeValue().await()
+                    } catch (e: Exception) {
+                        // Turned down by the rules: offline at least, as leaving used to write.
+                        // Left as it was, the seat would read connected for good, the write that
+                        // clears it on disconnect being cancelled above.
+                        if (e is CancellationException || !isPermissionDenied(e)) throw e
+                        mySeat.child("connected").setValue(false).await()
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -370,6 +395,10 @@ class OnlineSession private constructor(
             if (!room.exists()) return null
             if (room.child("players").child(OnlineProtocol.colorKey(color)).child("uid").value != uid) return null
             val session = OnlineSession(code, color, uid)
+            // The friend's seat as the room has it now, until the seat listener reports (see leave).
+            val theirSeat = room.child("players").child(OnlineProtocol.colorKey(color.opposite()))
+            session.opponentSeatedAtResume = theirSeat.child("uid").value is String
+            session.opponentLeft = RoomExit.seatLeft(session.opponentSeatedAtResume, theirSeat.hasChild("connected"))
             return Snapshot(
                 session,
                 room.child("meta/status").value as? String,
@@ -378,4 +407,22 @@ class OnlineSession private constructor(
             )
         }
     }
+}
+
+/**
+ * Whether leaving clears the room away (OnlineSession.leave), apart from Firebase so the tests
+ * can check it. The rules (database.rules.json in the web repo) allow only `uid` and `connected`
+ * under a seat, so leaving is marked by a seat that keeps its uid and has no `connected`; a seat
+ * never loses it otherwise (presence only sets it true or false).
+ */
+internal object RoomExit {
+    /** A seated player ([seated]) whose seat has no `connected` ([hasConnected] false) has left. */
+    fun seatLeft(seated: Boolean, hasConnected: Boolean): Boolean = seated && !hasConnected
+
+    /**
+     * Delete the room on leaving: nobody else ever sat in it, or the game is over and the friend
+     * has left too. A friend who is only offline keeps the room, to come back to the result.
+     */
+    fun deletesRoom(opponentJoined: Boolean, roomFinished: Boolean, opponentLeft: Boolean): Boolean =
+        !opponentJoined || (roomFinished && opponentLeft)
 }

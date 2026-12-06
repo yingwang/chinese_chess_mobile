@@ -6,12 +6,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- localeConfig (res/xml/locales_config.xml) offers the app's languages in the system's
+         per-app language setting on Android 13+; older systems ignore it, hence tools:targetApi. -->
     <application
         android:name=".ChessApp"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        tools:targetApi="31"
+        android:localeConfig="@xml/locales_config"
+        tools:targetApi="33"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.ChineseChess">
@@ -19,10 +22,16 @@
         <meta-data
             android:name="com.google.android.gms.games.APP_ID"
             android:value="@string/game_services_project_id" />
+        <!-- Portrait only: there is one, upright layout, and turned on its side the board shrank
+             to a sliver (the lock was lost in a2f59ce). The activity handles these changes itself
+             (MainActivity.onConfigurationChanged rebuilds the views): a new font size, bold text,
+             language or keyboard used to recreate it, losing a finished game, its replay and review.
+             fontWeightAdjustment is API 31; older systems never send it, and the flag is harmless. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode">
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|fontScale|fontWeightAdjustment|locale|layoutDirection|keyboard|keyboardHidden|navigation">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

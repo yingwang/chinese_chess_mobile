@@ -19,12 +19,18 @@ import kotlinx.coroutines.*
 class ChessAI(
     private val maxDepth: Int = 6,
     private val timeLimit: Long = 5000,
-    private val quiescenceDepth: Int = 3
+    private val quiescenceDepth: Int = 3,
+    /** Milliseconds; a test can stand in a clock of its own to stop the search at a known point. */
+    private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val transpositionTable = TranspositionTable()
     private var nodesSearched = 0
     private var startTime = 0L
     private var shouldStop = false
+    /** Nodes left before the clock is read again (see [outOfTime]). */
+    private var nodesToClockCheck = TIME_CHECK_INTERVAL
+    /** False until the first iteration has a move: depth 1 always finishes, so there is one to play. */
+    private var mayStop = false
 
     // Killer moves: 2 per depth level (sized for maxDepth + check extensions + quiescence)
     private val killerMoves = Array(50) { arrayOfNulls<Move>(2) }
@@ -41,6 +47,8 @@ class ChessAI(
         private const val FUTILITY_MARGIN_DEPTH1 = 200
         private const val FUTILITY_MARGIN_DEPTH2 = 400
         private const val CHECK_EXTENSION = 1
+        /** Nodes between two looks at the clock; a node costs far more than reading it. */
+        private const val TIME_CHECK_INTERVAL = 16
     }
 
     /** When set, only root moves whose (from, to) is in this set are searched. */
@@ -58,8 +66,10 @@ class ChessAI(
         rootAllowed = allowedMoves?.map { it.from to it.to }?.toSet()
         if (rootAllowed?.isEmpty() == true) return@withContext null
         nodesSearched = 0
-        startTime = System.currentTimeMillis()
+        startTime = clock()
         shouldStop = false
+        nodesToClockCheck = TIME_CHECK_INTERVAL
+        mayStop = false
         for (i in killerMoves.indices) killerMoves[i].fill(null)
         // Decay history table instead of clearing (preserves knowledge)
         for (c in historyTable.indices) for (f in historyTable[c].indices) for (t in historyTable[c][f].indices) {
@@ -101,14 +111,15 @@ class ChessAI(
             if (result != null && !shouldStop) {
                 bestMove = result.first
                 bestScore = result.second
+                mayStop = true
 
-                val elapsed = System.currentTimeMillis() - startTime
+                val elapsed = clock() - startTime
                 println("Depth $depth: score=$bestScore, nodes=$nodesSearched, time=${elapsed}ms")
 
                 if (Math.abs(bestScore) > CHECKMATE_SCORE - 100) break
             }
 
-            if (System.currentTimeMillis() - startTime > timeLimit) {
+            if (clock() - startTime > timeLimit) {
                 shouldStop = true
             }
         }
@@ -132,12 +143,12 @@ class ChessAI(
         if (moves.isEmpty()) return null
 
         for (move in moves) {
-            if (shouldStop) break
-
             val newBoard = board.makeMove(move)
             newBoard.currentPlayer = board.currentPlayer.opposite()
 
             val score = alphaBeta(newBoard, depth - 1, currentAlpha, currentBeta, !isMaximizing, true)
+            // An interrupted iteration gives no result; findBestMove keeps the last whole one.
+            if (shouldStop) return null
 
             if (isMaximizing) {
                 if (score > bestScore) {
@@ -166,13 +177,9 @@ class ChessAI(
         allowNullMove: Boolean
     ): Int {
         nodesSearched++
-
-        if (nodesSearched % 2048 == 0) {
-            if (System.currentTimeMillis() - startTime > timeLimit) {
-                shouldStop = true
-            }
-        }
-        if (shouldStop) return 0
+        // Once stopped, every score on the way up is void: each caller checks shouldStop right
+        // after the call and returns before comparing it, cutting on it or storing anything.
+        if (outOfTime()) return 0
 
         // Transposition table lookup
         val hash = board.getPositionHash()
@@ -219,6 +226,7 @@ class ChessAI(
             val nullBoard = board.copy()
             nullBoard.currentPlayer = board.currentPlayer.opposite()
             val nullScore = alphaBeta(nullBoard, effectiveDepth - 1 - NULL_MOVE_REDUCTION, alpha, beta, !maximizing, false)
+            if (shouldStop) return 0
 
             if (maximizing && nullScore >= beta) return beta
             if (!maximizing && nullScore <= alpha) return alpha
@@ -235,8 +243,6 @@ class ChessAI(
         if (maximizing) {
             bestScore = Int.MIN_VALUE
             for ((moveIndex, move) in moves.withIndex()) {
-                if (shouldStop) break
-
                 val newBoard = board.makeMove(move)
                 newBoard.currentPlayer = board.currentPlayer.opposite()
 
@@ -248,10 +254,12 @@ class ChessAI(
                 }
 
                 var score = alphaBeta(newBoard, effectiveDepth - 1 - reduction, currentAlpha, currentBeta, false, true)
+                if (shouldStop) return 0
 
                 // Re-search at full depth if reduced search beats alpha
                 if (reduction > 0 && score > currentAlpha) {
                     score = alphaBeta(newBoard, effectiveDepth - 1, currentAlpha, currentBeta, false, true)
+                    if (shouldStop) return 0
                 }
 
                 if (score > bestScore) {
@@ -273,8 +281,6 @@ class ChessAI(
         } else {
             bestScore = Int.MAX_VALUE
             for ((moveIndex, move) in moves.withIndex()) {
-                if (shouldStop) break
-
                 val newBoard = board.makeMove(move)
                 newBoard.currentPlayer = board.currentPlayer.opposite()
 
@@ -285,9 +291,11 @@ class ChessAI(
                 }
 
                 var score = alphaBeta(newBoard, effectiveDepth - 1 - reduction, currentAlpha, currentBeta, true, true)
+                if (shouldStop) return 0
 
                 if (reduction > 0 && score < currentBeta) {
                     score = alphaBeta(newBoard, effectiveDepth - 1, currentAlpha, currentBeta, true, true)
+                    if (shouldStop) return 0
                 }
 
                 if (score < bestScore) {
@@ -307,8 +315,24 @@ class ChessAI(
             }
         }
 
+        // Only reached with every move searched to the end: an interruption returns above, so
+        // no partial score (or the 0 a stopped child returns) is stored as if it were exact.
         transpositionTable.store(hash, effectiveDepth, bestScore, TranspositionTable.EntryType.EXACT, bestMove)
         return bestScore
+    }
+
+    /**
+     * Whether the search has to stop: past [timeLimit], read every [TIME_CHECK_INTERVAL] nodes
+     * of the full and the quiescence search alike. The old check wanted the shared node count to
+     * be an exact multiple of 2048 when alphaBeta saw it; many of those fell on quiescence nodes,
+     * which never looked, so a 2-second move could run well past its time.
+     */
+    private fun outOfTime(): Boolean {
+        if (shouldStop) return true
+        if (!mayStop || --nodesToClockCheck > 0) return false
+        nodesToClockCheck = TIME_CHECK_INTERVAL
+        if (clock() - startTime > timeLimit) shouldStop = true
+        return shouldStop
     }
 
     private fun quiescenceSearch(
@@ -316,6 +340,7 @@ class ChessAI(
         maximizing: Boolean, depth: Int
     ): Int {
         nodesSearched++
+        if (outOfTime()) return 0
         if (depth == 0) return Evaluator.evaluate(board)
 
         val standPat = Evaluator.evaluate(board)
@@ -329,6 +354,7 @@ class ChessAI(
                 val newBoard = board.makeMove(move)
                 newBoard.currentPlayer = board.currentPlayer.opposite()
                 val score = quiescenceSearch(newBoard, currentAlpha, beta, false, depth - 1)
+                if (shouldStop) return 0
                 currentAlpha = maxOf(currentAlpha, score)
                 if (currentAlpha >= beta) return beta
             }
@@ -342,6 +368,7 @@ class ChessAI(
                 val newBoard = board.makeMove(move)
                 newBoard.currentPlayer = board.currentPlayer.opposite()
                 val score = quiescenceSearch(newBoard, alpha, currentBeta, true, depth - 1)
+                if (shouldStop) return 0
                 currentBeta = minOf(currentBeta, score)
                 if (currentBeta <= alpha) return alpha
             }
@@ -403,4 +430,7 @@ class ChessAI(
     }
 
     fun getCacheSize(): Int = transpositionTable.size()
+
+    /** What the table holds for [board], if anything; for tests. */
+    internal fun cachedEntry(board: Board): TranspositionTable.Entry? = transpositionTable.probe(board.getPositionHash())
 }

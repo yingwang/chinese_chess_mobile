@@ -24,6 +24,7 @@ import android.widget.ListAdapter
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
@@ -100,6 +101,7 @@ class MainActivity : AppCompatActivity() {
     private var lastStats: GameController.GameStats? = null
 
     // Status pill
+    private lateinit var statusContainer: View
     private lateinit var statusText: TextView
     private lateinit var aiThinkingIndicator: LinearLayout
     private lateinit var thinkingDot1: View
@@ -132,6 +134,23 @@ class MainActivity : AppCompatActivity() {
     private var thinkingAnimator: AnimatorSet? = null
     private var aiThinking = false
 
+    /**
+     * The hint on the board: the move, and the position (hash and move count) it is for. Drawn
+     * as the review's arrow and named in the status line while that position stands. It used to
+     * be drawn as the last move's brackets, in place of the opponent's last move, and named only
+     * in a 4-second snackbar over the bottom buttons.
+     */
+    private class Hint(val move: com.yingwang.chinesechess.model.Move, val positionHash: Long, val moveCount: Int)
+    private var hint: Hint? = null
+
+    /**
+     * Back leaves a replay or review (or a study's solution) for the game, as the replay bar's
+     * exit does, instead of leaving the app. Enabled only while one is open (updateReplayBar).
+     */
+    private val exitReplayOnBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = exitReplay()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Dark unless the player picks otherwise: the app has always been dark, and players
         // updating from it should not find it turned pale.
@@ -139,6 +158,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         updateSystemBarAppearance()
         setContentView(R.layout.activity_main)
+        onBackPressedDispatcher.addCallback(this, exitReplayOnBack)
 
         val rootView = findViewById<View>(android.R.id.content)
         ViewCompat.setOnApplyWindowInsetsListener(rootView) { v, insets ->
@@ -181,6 +201,9 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton(R.string.new_game) { _, _ ->
                     gameController.deleteSavedGame(this)
                 }
+                // Answered, not dismissed: a tap beside it or Back used to leave the save behind a
+                // fresh game, whose first move then overwrote it on the next save.
+                .setCancelable(false)
                 // A fresh game's first clock starts once the question is answered, not under it.
                 .setOnDismissListener { gameController.restartClockIfUnplayed() }
                 .show()
@@ -231,8 +254,13 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (!::gameController.isInitialized) return
-        // Keep the controller, unfinished study and replay position alive when changing theme.
-        thinkingAnimator?.cancel()
+        // Keep the controller, unfinished study and replay position alive when changing theme,
+        // font size, bold text, language or keyboard (see configChanges in the manifest). The
+        // resources already carry the new configuration here, so inflating the layout again and
+        // running the updaters below takes every string, size and the move notation afresh.
+        // The dots animated so far are about to be replaced; their animation goes with them, so
+        // the one started below (startThinkingAnimation) is for the new dots.
+        stopThinkingAnimation()
         setTheme(R.style.Theme_ChineseChess)
         window.setBackgroundDrawableResource(R.drawable.chess_table_background)
         updateSystemBarAppearance()
@@ -290,6 +318,10 @@ class MainActivity : AppCompatActivity() {
         blackTurnDot = findViewById(R.id.blackTurnDot)
         redRoleText = findViewById(R.id.redRoleText)
         blackRoleText = findViewById(R.id.blackRoleText)
+        // The card's width changes with the clock beside the role (a longer time takes more).
+        for (role in listOf(redRoleText, blackRoleText)) {
+            role.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> showRoleIfItFits(view as TextView) }
+        }
         redCapturedLayout = findViewById(R.id.redCapturedPieces)
         blackCapturedLayout = findViewById(R.id.blackCapturedPieces)
         redClockText = findViewById(R.id.redClockText)
@@ -300,6 +332,7 @@ class MainActivity : AppCompatActivity() {
         evalText = findViewById(R.id.evalText)
         evalRow = findViewById(R.id.evalRow)
         applyEvalVisibility()
+        statusContainer = findViewById(R.id.statusContainer)
         statusText = findViewById(R.id.statusText)
         aiThinkingIndicator = findViewById(R.id.aiThinkingIndicator)
         thinkingDot1 = findViewById(R.id.thinkingDot1)
@@ -364,6 +397,7 @@ class MainActivity : AppCompatActivity() {
                 .setMessage(R.string.undo_confirm_message)
                 .setPositiveButton(R.string.ok) { _, _ ->
                     if (gameController.undoLastMove()) {
+                        clearHint()
                         boardView.clearSelection()
                         boardView.highlightMove(gameController.getMoveHistory().lastOrNull())
                         toast(R.string.undo_done)
@@ -397,9 +431,7 @@ class MainActivity : AppCompatActivity() {
             gameController.getHint { move ->
                 runOnUiThread {
                     if (move != null) {
-                        boardView.highlightMove(move)
-                        val text = notation(move, gameController.getCurrentBoard())
-                        Snackbar.make(boardView, getString(R.string.hint_suggest, text), 4000).show()
+                        showHint(move)
                     } else {
                         Snackbar.make(boardView, R.string.hint_unavailable, Snackbar.LENGTH_SHORT).show()
                     }
@@ -501,6 +533,8 @@ class MainActivity : AppCompatActivity() {
                 return@setOnMoveListener
             }
             if (gameController.makePlayerMove(move)) {
+                // The hint was for the position this move leaves, whether or not it was taken.
+                clearHint()
                 boardView.clearSelection()
                 // A move that ends the game holds its result back until the database has taken
                 // the move (see showOnlineGameOver): the result must not stand without it.
@@ -528,6 +562,9 @@ class MainActivity : AppCompatActivity() {
         winner?.let { getString(R.string.wins_short, sideName(it)) } ?: getString(R.string.draw_short)
 
     private fun updateStatus() {
+        // Every change of position comes through here (onBoardUpdated): a hint for an earlier one
+        // goes, arrow and words.
+        if (hint != null && currentHint() == null) clearHint()
         statusText.text = getStatusText()
         val board = gameController.getCurrentBoard()
         val over = board.isCheckmate() || board.isStalemate() || gameController.isGameOver()
@@ -538,6 +575,27 @@ class MainActivity : AppCompatActivity() {
         redTurnDot.visibility = if (redActive) View.VISIBLE else View.INVISIBLE
         blackTurnDot.visibility = if (blackActive) View.VISIBLE else View.INVISIBLE
         updateClocks()
+    }
+
+    /** Shows [move] as the hint for the position on the board: the arrow, and its name in the status line. */
+    private fun showHint(move: com.yingwang.chinesechess.model.Move) {
+        hint = Hint(move, gameController.getCurrentBoard().getPositionHash(), gameController.getMoveHistory().size)
+        boardView.showSuggestion(move)
+        updateStatus()
+    }
+
+    /** The hint, while the position it was given for is still the one being played. */
+    private fun currentHint(): Hint? = hint?.takeIf {
+        onlineSession == null && !gameController.isInReplayMode() && !gameController.isGameOver() &&
+            it.moveCount == gameController.getMoveHistory().size &&
+            it.positionHash == gameController.getCurrentBoard().getPositionHash()
+    }
+
+    /** Drops the hint and its arrow; in a replay the arrow is the review's, and is left alone. */
+    private fun clearHint() {
+        if (hint == null) return
+        hint = null
+        if (!gameController.isInReplayMode()) boardView.showSuggestion(null)
     }
 
     /**
@@ -563,6 +621,7 @@ class MainActivity : AppCompatActivity() {
         val board = gameController.getCurrentBoard()
         val side = sideName(board.currentPlayer)
         onlineSession?.let { return onlineStatusText(it) }
+        val shownHint = currentHint()
         return when {
             board.isCheckmate() -> getString(R.string.wins, sideName(board.currentPlayer.opposite()))
             board.isStalemate() -> getString(R.string.stalemate_win_short, sideName(board.currentPlayer.opposite()))
@@ -570,6 +629,8 @@ class MainActivity : AppCompatActivity() {
             gameController.result() != null -> resultShort(gameController.result()!!.winner)
             // A study whose moves ran out without mate.
             gameController.isEndgameMode() && gameController.isGameOver() -> getString(R.string.endgame_failed_title)
+            // The hint asked for, until a move is made (also in a study, over its goal).
+            shownHint != null -> getString(R.string.hint_suggest, notation(shownHint.move, board))
             board.isInCheck(board.currentPlayer) -> getString(R.string.in_check, side)
             gameController.isEndgameMode() && !gameController.isGameOver() ->
                 getString(R.string.endgame_goal, gameController.getEndgame()?.mateIn ?: 0, gameController.endgameMovesLeft())
@@ -659,6 +720,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startThinkingAnimation() {
+        // Told "thinking" again each time the count of searches under way changes, not only when
+        // it starts (GameController.thinking): one set of blinking dots is enough. A second one
+        // started over it was never cancelled, and two more piled up with every AI-vs-AI move.
+        if (thinkingAnimator?.isStarted == true) return
+        thinkingAnimator?.cancel()
         val dots = listOf(thinkingDot1, thinkingDot2, thinkingDot3)
         val animators = dots.mapIndexed { index, dot ->
             ObjectAnimator.ofFloat(dot, "alpha", 0.3f, 1f, 0.3f).apply {
@@ -798,12 +864,28 @@ class MainActivity : AppCompatActivity() {
         }
         redRoleText.setText(redRole)
         blackRoleText.setText(blackRole)
+        // A new text of the same height is laid out at once without a layout pass, so it is
+        // checked here as well as on layout.
+        showRoleIfItFits(redRoleText)
+        showRoleIfItFits(blackRoleText)
         // Challenge games keep the buttons in place but greyed, so the layout does not jump.
         val locked = isRatedGame()
         hintButton.alpha = if (locked) 0.4f else 1f
         undoButton.alpha = if (locked) 0.4f else 1f
         applyOnlineUi()
         updateStatus()
+    }
+
+    /**
+     * A card's role ("You", "AI", "Offline"...) in full or not at all: with large system fonts
+     * on a narrow card it was cut to a lone "…". Invisible rather than gone, so it keeps its
+     * share of the row and the clock beside it does not move.
+     */
+    private fun showRoleIfItFits(role: TextView) {
+        val layout = role.layout ?: return
+        val cut = layout.lineCount > 0 && layout.getEllipsisCount(0) > 0
+        val visibility = if (cut) View.INVISIBLE else View.VISIBLE
+        if (role.visibility != visibility) role.visibility = visibility
     }
 
     // ── End of a game ──
@@ -834,28 +916,40 @@ class MainActivity : AppCompatActivity() {
             playerColor -> 1.0
             else -> 0.0
         }
-        val headline = when (result) {
-            is GameController.GameResult.Checkmate -> getString(R.string.wins, sideName(result.winner))
-            is GameController.GameResult.Stalemate -> getString(R.string.stalemate_win, sideName(result.winner))
-            is GameController.GameResult.PerpetualCheck -> getString(R.string.perpetual_check_loss, sideName(result.winner))
-            is GameController.GameResult.PerpetualChase -> getString(R.string.perpetual_chase_loss, sideName(result.winner))
-            GameController.GameResult.RepetitionDraw -> getString(R.string.repetition_draw)
+        // Against the AI the player is told they won or lost, with how under it (GameOverText),
+        // as online; it used to say only "Black wins!", with mate, the usual end, not named.
+        // Two players or two AIs keep the winning side, and mate is named there too.
+        val headline = when {
+            vsAI -> getString(GameOverText.reason(result))
+            else -> when (result) {
+                is GameController.GameResult.Checkmate -> getString(R.string.checkmate_win, sideName(result.winner))
+                is GameController.GameResult.Stalemate -> getString(R.string.stalemate_win, sideName(result.winner))
+                is GameController.GameResult.PerpetualCheck -> getString(R.string.perpetual_check_loss, sideName(result.winner))
+                is GameController.GameResult.PerpetualChase -> getString(R.string.perpetual_chase_loss, sideName(result.winner))
+                GameController.GameResult.RepetitionDraw -> getString(R.string.repetition_draw)
+            }
         }
         val message = StringBuilder(headline)
         if (vsAI && isRatedGame()) {
-            val change = RatingSystem.recordGame(this, gameController.getDifficulty(), playerScore)
-            val stats = RatingSystem.getStats(this)
-            val sign = if (change >= 0) "+" else ""
-            message.append(getString(R.string.rating_summary, stats.rating.toString(), "$sign$change", stats.rankTitle))
-            Leaderboard.post(this)
+            if (gameController.fallbackPlayed) {
+                // The engine could not play (GameController.fallbackPlayed): every level was the
+                // same 3-ply search, so a rating change for the level chosen would be false
+                // either way. Not rated, not posted to the leaderboard.
+                message.append("\n\n").append(getString(R.string.fallback_unrated))
+            } else {
+                val change = RatingSystem.recordGame(this, gameController.getDifficulty(), playerScore)
+                val stats = RatingSystem.getStats(this)
+                val sign = if (change >= 0) "+" else ""
+                message.append(getString(R.string.rating_summary, stats.rating.toString(), "$sign$change", stats.rankTitle))
+                Leaderboard.post(this)
+            }
         }
 
         val builder = AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(R.string.game_over)
+            .setTitle(GameOverText.title(result, if (vsAI) playerColor else null))
             .setMessage(message)
             .setPositiveButton(R.string.play_again) { _, _ ->
-                gameController.startNewGame()
-                updateGameModeDisplay()
+                beginNewGame { gameController.startNewGame() }
             }
         if (gameController.getMoveHistory().isNotEmpty()) {
             builder.setNegativeButton(R.string.review_game) { _, _ -> startReview() }
@@ -1006,6 +1100,10 @@ class MainActivity : AppCompatActivity() {
         deepLookIndex = null
     }
 
+    /** Whether the review panel is up: an analysed game, or one being analysed, is being replayed. */
+    private fun reviewPanelShown(): Boolean =
+        gameController.isInReplayMode() && (currentReview() != null || reviewRunning)
+
     /**
      * Shows the review panel while an analysed game is replayed, with the line for the position
      * on the board and the engine's move from it drawn as an arrow. The bottom bar makes way
@@ -1014,10 +1112,16 @@ class MainActivity : AppCompatActivity() {
     private fun updateReviewPanel() {
         val analysis = currentReview()
         val replaying = gameController.isInReplayMode()
-        val show = replaying && (analysis != null || reviewRunning)
+        val show = reviewPanelShown()
         if (show != (reviewPanel.visibility == View.VISIBLE)) {
             reviewPanel.visibility = if (show) View.VISIBLE else View.GONE
             buttonContainer.visibility = if (show) View.GONE else View.VISIBLE
+            // The panel's first line says where the game stands, and the cards whose move it is:
+            // the status line and the evaluation row above the board only repeated them, and took
+            // room the board, made smaller for the panel, could use. Gone while it is up (the
+            // evaluation row back afterwards as the setting has it, see applyEvalVisibility).
+            statusContainer.visibility = if (show) View.GONE else View.VISIBLE
+            applyEvalVisibility()
             // With the bottom bar gone the board's lower edge is the screen's, so it leaves room
             // for the strip and the panel; on a tall phone it keeps its full width anyway.
             val dp = resources.displayMetrics.density
@@ -1035,7 +1139,9 @@ class MainActivity : AppCompatActivity() {
             index in deepLooks -> deepLooks[index]
             else -> analysis.best.getOrNull(index)
         }
-        boardView.showSuggestion(if (replaying && moreToCome) engineMove else null)
+        // Outside a replay the arrow is the hint, while it holds (it is drawn again on a new board
+        // after a change of theme or font size).
+        boardView.showSuggestion(if (replaying) engineMove?.takeIf { moreToCome } else currentHint()?.move)
         if (!show) return
         if (analysis == null) {
             reviewInfoText.text = reviewProgress ?: getString(R.string.review_running)
@@ -1125,25 +1231,18 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.mode_select_title)
             .setAdapter(styledListAdapter(modes)) { _, which ->
                 when (which) {
-                    0 -> {
-                        gameController.setGameMode(GameMode.PLAYER_VS_AI, PieceColor.BLACK)
-                        showDifficultyDialog()
-                    }
-                    1 -> {
-                        gameController.setGameMode(GameMode.PLAYER_VS_AI, PieceColor.RED)
-                        showDifficultyDialog()
-                    }
-                    2 -> {
+                    // The mode and side go to the level dialog and are set on the new game there,
+                    // once a level is confirmed: set here, they changed the game on the board,
+                    // which went on with the wrong sides when that dialog was cancelled.
+                    0 -> showDifficultyDialog(GameMode.PLAYER_VS_AI, PieceColor.BLACK)
+                    1 -> showDifficultyDialog(GameMode.PLAYER_VS_AI, PieceColor.RED)
+                    2 -> beginNewGame {
                         // The game given up for this one is not offered again at the next launch.
                         gameController.deleteSavedGame(this)
                         gameController.setGameMode(GameMode.PLAYER_VS_PLAYER)
                         gameController.startNewGame()
-                        updateGameModeDisplay()
                     }
-                    3 -> {
-                        gameController.setGameMode(GameMode.AI_VS_AI)
-                        showDifficultyDialog()
-                    }
+                    3 -> showDifficultyDialog(GameMode.AI_VS_AI, PieceColor.BLACK)
                     4 -> showEndgameDialog()
                     // The game on the board was given up before this list opened.
                     5 -> showOnlineMenu(confirmed = true)
@@ -1180,11 +1279,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startStudy(study: EndgameStudy) {
-        if (gameController.isInReplayMode()) exitReplay()
-        // As with any new game, the one it replaces is not offered again at the next launch.
-        gameController.deleteSavedGame(this)
-        gameController.startEndgame(study)
+        beginNewGame {
+            // As with any new game, the one it replaces is not offered again at the next launch.
+            gameController.deleteSavedGame(this)
+            gameController.startEndgame(study)
+        }
+    }
+
+    /**
+     * Every new game on this phone goes through here (the online ones through beginOnline and
+     * leaveOnline): [start] sets it up on the controller, whose new game leaves any replay of the
+     * old one. A review still being worked out for the old game is stopped first; afterwards the
+     * replay bar, the review panel and the board's input are set for the new game. A new game
+     * begun from a replay used to keep the old replay bar, and a board that took no touches.
+     */
+    private fun beginNewGame(start: () -> Unit) {
+        stopReview()
+        // Cleared here, not only when the position changes: a new game can open on the very
+        // position a hint was given for (the first move of the last game).
+        clearHint()
+        start()
+        boardView.clearSelection()
+        boardView.highlightMove(gameController.getMoveHistory().lastOrNull())
         updateGameModeDisplay()
+        updateReplayBar()
     }
 
     /** Solved: next study or the same again. Not solved: again, or see how it goes. */
@@ -1217,6 +1335,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateReplayBar() {
         val replaying = gameController.isInReplayMode()
+        // Every way into or out of a replay ends here, so Back follows it.
+        exitReplayOnBack.isEnabled = replaying
         replayBar.visibility = if (replaying) View.VISIBLE else View.GONE
         moveStrip.visibility = if (replaying) View.GONE else View.VISIBLE
         // A replayed position is only to look at: no picking up pieces, no stale selection.
@@ -1240,8 +1360,12 @@ class MainActivity : AppCompatActivity() {
         updateReplayBar()
     }
 
-    /** English uses the WXF letters (C2=5); Chinese the four-character notation (炮二平五). */
-    private val westernNotation by lazy { resources.getBoolean(R.bool.western_notation) }
+    /**
+     * English uses the WXF letters (C2=5); Chinese the four-character notation (炮二平五).
+     * Read each time, not cached: the activity now outlives a change of language
+     * (onConfigurationChanged), and the notation should follow it.
+     */
+    private val westernNotation: Boolean get() = resources.getBoolean(R.bool.western_notation)
 
     private fun notation(move: com.yingwang.chinesechess.model.Move, boardBefore: com.yingwang.chinesechess.model.Board): String =
         if (westernNotation) MoveNotation.formatWestern(move, boardBefore) else MoveNotation.format(move, boardBefore)
@@ -1250,8 +1374,9 @@ class MainActivity : AppCompatActivity() {
     private val showEval: Boolean get() = settings.getBoolean(KEY_SHOW_EVAL, false)
 
     private fun applyEvalVisibility() {
-        // Never during an online game: the engine's reading would be help.
-        evalRow.visibility = if (showEval && !onlineGameLive()) View.VISIBLE else View.GONE
+        // Never during an online game: the engine's reading would be help. Nor under the review
+        // panel, whose first line gives the same reading (see updateReviewPanel).
+        evalRow.visibility = if (showEval && !onlineGameLive() && !reviewPanelShown()) View.VISIBLE else View.GONE
     }
 
     private fun toggleEval() {
@@ -1274,10 +1399,15 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Picks a level (each with a line on who it suits) and practice or challenge, rebuilds the
-     * controller with them and starts a fresh game in the current mode. On the first launch the
-     * same dialog asks the player's level; leaving it keeps 初级.
+     * controller with them and starts a fresh game in [mode], the AI playing [aiColor]. Nothing
+     * changes until the level is confirmed: cancelled, the game on the board goes on as it was.
+     * On the first launch the same dialog asks the player's level; leaving it keeps 初级.
      */
-    private fun showDifficultyDialog(firstRun: Boolean = false) {
+    private fun showDifficultyDialog(
+        mode: GameMode = gameController.getGameMode(),
+        aiColor: PieceColor = gameController.getAIColor(),
+        firstRun: Boolean = false
+    ) {
         val names = resources.getStringArray(R.array.difficulty_short)
         val notes = resources.getStringArray(R.array.difficulty_notes)
         val items = names.indices.map { i ->
@@ -1293,8 +1423,6 @@ class MainActivity : AppCompatActivity() {
             }
         }.toTypedArray<CharSequence>()
         var chosen = (preferredDifficulty() ?: gameController.getDifficulty()).ordinal
-        val currentMode = gameController.getGameMode()
-        val currentAIColor = gameController.getAIColor()
 
         val dp = resources.displayMetrics.density
         val challengeSwitch = SwitchMaterial(this).apply {
@@ -1335,16 +1463,17 @@ class MainActivity : AppCompatActivity() {
                     .putBoolean(KEY_CHALLENGE, challengeSwitch.isChecked)
                     .apply()
 
-                // A fresh game replaces the one on the board, which is not offered again at the
-                // next launch (nor, its setting changed, resumed as the other kind of game).
-                gameController.deleteSavedGame(this@MainActivity)
-                gameController.destroy()
-                gameController = GameController(this@MainActivity, difficulty, audioManager)
-                setupGameControllerCallbacks()
+                beginNewGame {
+                    // A fresh game replaces the one on the board, which is not offered again at the
+                    // next launch (nor, its setting changed, resumed as the other kind of game).
+                    gameController.deleteSavedGame(this@MainActivity)
+                    gameController.destroy()
+                    gameController = GameController(this@MainActivity, difficulty, audioManager)
+                    setupGameControllerCallbacks()
 
-                gameController.setGameMode(currentMode, currentAIColor)
-                gameController.startNewGame()
-                updateGameModeDisplay()
+                    gameController.setGameMode(mode, aiColor)
+                    gameController.startNewGame()
+                }
             }
             .setNegativeButton(R.string.cancel) { _, _ ->
                 if (firstRun) settings.edit().putString(KEY_DIFFICULTY, gameController.getDifficulty().name).apply()
@@ -1526,7 +1655,9 @@ class MainActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this, R.style.ChessDialogTheme)
             .setTitle(R.string.about_title)
-            .setMessage(getString(R.string.about_body, verName, gameController.getAIStats()))
+            // The version only: a last line of hard-coded English ("Difficulty: NOVICE, Engine: ...")
+            // followed it in either language; the level is in the header already.
+            .setMessage(getString(R.string.about_body, verName))
             .setPositiveButton(R.string.ok, null)
             .show()
     }
@@ -1864,6 +1995,8 @@ class MainActivity : AppCompatActivity() {
     private fun beginOnline(session: OnlineSession, moves: List<OnlineProtocol.WireMove>) {
         if (gameController.isInReplayMode()) exitReplay()
         stopReview()
+        // An online game opens on the same first position a hint may have been given for.
+        clearHint()
         // The game on the board is given up for this one, as with any new game.
         gameController.deleteSavedGame(this)
         // One room at a time: one this screen was already in reports to it no more.
@@ -1894,7 +2027,8 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Goes back to the room of an online game the app was taken away from (its process ended,
-     * say), if that game is still on. Returns false when there is none to go back to.
+     * say), if the room is still there: to play on, or, if the game ended meanwhile, to see how.
+     * Returns false when there is none to go back to.
      */
     private fun rejoinSavedOnlineGame(): Boolean {
         val saved = OnlineStore.load(this) ?: return false
@@ -1903,7 +2037,22 @@ class MainActivity : AppCompatActivity() {
         rejoining = lifecycleScope.launch {
             try {
                 val snapshot = OnlineSession.resume(saved.code, saved.color)
-                if (snapshot == null || snapshot.result != null || snapshot.status == OnlineProtocol.STATUS_FINISHED) {
+                val roomResult = snapshot?.result
+                if (snapshot != null && roomResult != null) {
+                    // The game ended while the app was away. It used to say only that it had
+                    // ended; now the last position is set out and the result shown as it would
+                    // have been, and the player leaves the room from that dialog as usual.
+                    beginOnline(snapshot.session, snapshot.moves)
+                    val complete = OnlineProtocol.completeResult(roomResult, snapshot.moves.size)
+                    onlineRoomResult = complete
+                    // Ended here, so the clocks stop where the game did: a resignation at its
+                    // time, any other ending on the last move (no end time), not at this moment.
+                    onlineEndedAt = complete.serverTime
+                    gameController.endOnlineGame()
+                    endWithRoomResult(complete)
+                    return@launch
+                }
+                if (snapshot == null || snapshot.status == OnlineProtocol.STATUS_FINISHED) {
                     OnlineStore.clear(this@MainActivity)
                     updateStatus()
                     Snackbar.make(boardView, getString(R.string.online_ended_away, saved.code), Snackbar.LENGTH_LONG).show()
@@ -2026,7 +2175,9 @@ class MainActivity : AppCompatActivity() {
     /** The board, the buttons and the evaluation row for an online game, or back to normal. */
     private fun applyOnlineUi() {
         val session = onlineSession
-        boardView.flipped = session?.myColor == PieceColor.BLACK
+        // Black at the bottom for a player on black against the AI too (BoardTurn), not only
+        // online. Set again on every new, loaded or changed game (updateGameModeDisplay).
+        boardView.flipped = BoardTurn.flipped(gameController.getGameMode(), gameController.getAIColor(), session?.myColor)
         boardView.selectableColor = session?.myColor
         // Destructive online actions have their own locations, never the hint/undo buttons.
         hintButton.visibility = if (session == null) View.VISIBLE else View.GONE
@@ -2081,12 +2232,12 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Out of the room and back to a game against the engine. A waiting room is deleted; a
-     * finished one too if the friend has already gone ([finishedBefore]: the game ended before
-     * this player left, so the friend has seen the result), otherwise it stays for them.
+     * finished one ([finishedBefore]: the game ended before this player left) too if the friend
+     * has left it as well. A friend who is only offline (app in the background, network gone)
+     * has not: the room stays for them to come back to the result (OnlineSession.leave).
      */
     private fun leaveOnline(finishedBefore: Boolean) {
         val session = onlineSession ?: return
-        val friendGone = opponentConnected != true
         onlineSession = null
         session.listener = null
         OnlineStore.clear(this)
@@ -2095,7 +2246,7 @@ class MainActivity : AppCompatActivity() {
         reconnectHandler.removeCallbacks(showReconnecting)
         // Not tied to this screen: the room should be tidied even if the app closes meanwhile.
         kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-            session.leave(roomFinished = finishedBefore, opponentGone = friendGone)
+            session.leave(roomFinished = finishedBefore)
         }
         onlineMoves = emptyList()
         onlineResult = null
@@ -2184,5 +2335,43 @@ class MainActivity : AppCompatActivity() {
         stopThinkingAnimation()
         gameController.destroy()
         audioManager.release()
+    }
+}
+
+/**
+ * The words for the end of a game against the AI, as string resources (apart from the activity,
+ * so the tests can check them): won, lost or drawn from the player's side as the title, and how
+ * under it, in the words an online game uses.
+ */
+internal object GameOverText {
+    /** [player]: the human side in a game against the AI; null otherwise, for the plain "Game over". */
+    fun title(result: GameController.GameResult, player: PieceColor?): Int = when {
+        player == null -> R.string.game_over
+        result.winner == null -> R.string.online_draw
+        result.winner == player -> R.string.online_you_win
+        else -> R.string.online_you_lose
+    }
+
+    /** How the game ended, for a title that already says who won. */
+    fun reason(result: GameController.GameResult): Int = when (result) {
+        is GameController.GameResult.Checkmate -> R.string.online_reason_checkmate
+        is GameController.GameResult.Stalemate -> R.string.online_reason_stalemate
+        is GameController.GameResult.PerpetualCheck -> R.string.online_reason_perpetual
+        is GameController.GameResult.PerpetualChase -> R.string.online_reason_perpetual_chase
+        GameController.GameResult.RepetitionDraw -> R.string.online_reason_repetition
+    }
+}
+
+/** Which way up the board is drawn (apart from the activity, so the tests can check it). */
+internal object BoardTurn {
+    /**
+     * Turned round, black at the bottom, when the one human player has black: online
+     * ([onlineColor], this player's side), or against the AI ([aiColor] red). Two players or two
+     * AIs keep red at the bottom. It used to turn for an online game only.
+     */
+    fun flipped(mode: GameMode, aiColor: PieceColor, onlineColor: PieceColor?): Boolean = when (mode) {
+        GameMode.ONLINE -> onlineColor == PieceColor.BLACK
+        GameMode.PLAYER_VS_AI -> aiColor == PieceColor.RED
+        GameMode.PLAYER_VS_PLAYER, GameMode.AI_VS_AI -> false
     }
 }

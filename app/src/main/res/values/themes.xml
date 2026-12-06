@@ -52,6 +52,9 @@
         <item name="android:textColor">@color/chess_accent</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:textStyle">bold</item>
+        <!-- As written in the strings ("New game"), like the bottom bar; Material's button text
+             is all capitals, which in English set the dialogs apart from the rest of the screen. -->
+        <item name="android:textAllCaps">false</item>
     </style>
 
     <!-- Each side's clock, at the inner end of its card's name row. -->

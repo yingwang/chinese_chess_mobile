@@ -1,273 +1,278 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- English interface, and the default: a phone in a language with no folder of its own
+     (Vietnamese, Japanese, ...) now falls back to English rather than Chinese. Chinese is in
+     values-zh and values-b+zh+Hant. The pieces keep their characters, as on a real board; the
+     moves are written in WXF notation (see bools_notation.xml). -->
 <resources>
-    <string name="app_name">中国象棋</string>
+    <string name="app_name">Chinese Chess</string>
 
     <!-- Bottom bar -->
-    <string name="new_game">新游戏</string>
-    <string name="hint">提示</string>
-    <string name="undo">悔棋</string>
-    <string name="more">更多</string>
+    <string name="new_game">New game</string>
+    <string name="hint">Hint</string>
+    <string name="undo">Undo</string>
+    <string name="more">More</string>
 
     <!-- Header -->
-    <string name="red_side">红方</string>
-    <string name="black_side">黑方</string>
-    <string name="red_short">红</string>
-    <string name="black_short">黑</string>
-    <string name="role_player">玩家</string>
+    <string name="red_side">Red</string>
+    <string name="black_side">Black</string>
+    <string name="red_short">Red</string>
+    <string name="black_short">Black</string>
+    <string name="role_player">You</string>
     <string name="role_ai">AI</string>
-    <string name="eval_even">均势</string>
-    <string name="eval_red_better">红优 %1$s</string>
-    <string name="eval_black_better">黑优 %1$s</string>
-    <string name="eval_red_mates">红方%1$d步杀</string>
-    <string name="eval_black_mates">黑方%1$d步杀</string>
-    <string name="eval_red_winning">红方胜势</string>
-    <string name="eval_black_winning">黑方胜势</string>
-    <string name="round_label">回合 %1$d</string>
-    <string name="history_empty">棋谱</string>
-    <string name="history_all">全部 ›</string>
-    <string name="history_title">本局棋谱</string>
-    <string name="history_round">第%1$d回合  %2$s</string>
+    <string name="eval_even">Even</string>
+    <string name="eval_red_better">Red +%1$s</string>
+    <string name="eval_black_better">Black +%1$s</string>
+    <string name="eval_red_mates">Red mates in %1$d</string>
+    <string name="eval_black_mates">Black mates in %1$d</string>
+    <string name="eval_red_winning">Red winning</string>
+    <string name="eval_black_winning">Black winning</string>
+    <string name="round_label">Move %1$d</string>
+    <string name="history_empty">Moves</string>
+    <string name="history_all">All ›</string>
+    <string name="history_title">Moves this game</string>
+    <string name="history_round">%1$d.  %2$s</string>
 
     <!-- Mode captions: short for the header, long for exports -->
-    <string name="mode_pvp">双人</string>
-    <string name="mode_pvai">人机 · %1$s</string>
-    <string name="mode_aivai">AI 对 AI</string>
-    <string name="mode_endgame">残局</string>
-    <string name="mode_replay">回放</string>
-    <string name="mode_pvp_long">玩家 vs 玩家</string>
-    <string name="mode_pvai_long">玩家(%1$s) vs AI · %2$s</string>
+    <string name="mode_pvp">2 players</string>
+    <string name="mode_pvai">vs AI · %1$s</string>
+    <string name="mode_aivai">AI vs AI</string>
+    <string name="mode_endgame">Endgame</string>
+    <string name="mode_replay">Replay</string>
+    <string name="mode_pvp_long">Player vs player</string>
+    <string name="mode_pvai_long">Player (%1$s) vs AI · %2$s</string>
     <string name="mode_aivai_long">AI vs AI</string>
-    <string name="mode_endgame_long">残局练习</string>
-    <string name="mode_replay_long">棋谱回放</string>
+    <string name="mode_endgame_long">Endgame practice</string>
+    <string name="mode_replay_long">Game replay</string>
 
     <!-- Status line -->
-    <string name="side_to_move">%1$s走棋</string>
-    <string name="in_check">%1$s将军！</string>
-    <string name="wins">%1$s获胜！</string>
-    <string name="wins_short">%1$s获胜</string>
-    <string name="draw_short">和棋</string>
-    <string name="ai_thinking">AI 思考中</string>
-    <string name="perpetual_check_loss">长将判负，%1$s获胜！</string>
-    <string name="perpetual_chase_loss">长捉判负，%1$s获胜！</string>
-    <string name="stalemate_win">困毙，无子可走，%1$s获胜！</string>
-    <string name="stalemate_win_short">困毙，%1$s获胜</string>
-    <string name="repetition_draw">三次重复局面，和棋！</string>
-    <string name="rating_summary">\n\n积分: %1$s (%2$s)\n等级: %3$s</string>
-    <string name="game_over">游戏结束</string>
-    <string name="play_again">再来一局</string>
-    <string name="close">关闭</string>
-    <string name="review_game">复盘</string>
-    <string name="analysis_title">形势走势</string>
-    <string name="analysis_unavailable">引擎没有启动，暂时无法分析</string>
-    <string name="show_eval">显示形势分</string>
-    <string name="hide_eval">隐藏形势分</string>
-    <string name="review_move">第%1$d回合 %2$s走%3$s</string>
-    <string name="review_tag_mistake">失误</string>
-    <string name="review_tag_blunder">败着</string>
-    <string name="review_better">引擎推荐%1$s（见箭头）</string>
-    <string name="review_swing">形势 %1$s → %2$s</string>
-    <string name="review_now">当前局面 · %1$s</string>
-    <string name="review_end">终局 · %1$s</string>
-    <string name="graph_red_tick">红+%1$d</string>
-    <string name="graph_black_tick">黑+%1$d</string>
-    <string name="review_same">与引擎推荐一致</string>
-    <string name="review_same_deep">与深算推荐一致</string>
-    <string name="review_better_deep">深算推荐%1$s（见箭头）</string>
-    <string name="review_deep_running">深算中…</string>
-    <string name="review_progress">正在分析这一局… %1$d/%2$d</string>
-    <string name="review_verifying">正在复核疑似失误… %1$d/%2$d</string>
-    <string name="review_running">正在分析这一局…</string>
-    <string name="review_none">这一局没有明显的失误。</string>
+    <string name="side_to_move">%1$s to move</string>
+    <string name="in_check">%1$s in check!</string>
+    <string name="wins">%1$s wins!</string>
+    <string name="wins_short">%1$s wins</string>
+    <string name="draw_short">Draw</string>
+    <string name="ai_thinking">AI thinking</string>
+    <string name="checkmate_win">Checkmate. %1$s wins!</string>
+    <string name="perpetual_check_loss">Perpetual check loses. %1$s wins!</string>
+    <string name="perpetual_chase_loss">Perpetual chase loses. %1$s wins!</string>
+    <string name="stalemate_win">Stalemate: no legal move, and that loses. %1$s wins!</string>
+    <string name="stalemate_win_short">Stalemate, %1$s wins</string>
+    <string name="repetition_draw">Same position three times. Draw!</string>
+    <string name="rating_summary">\n\nRating: %1$s (%2$s)\nTitle: %3$s</string>
+    <!-- A challenge game the engine could not play: the built-in search stood in at every level. -->
+    <string name="fallback_unrated">The engine could not run, so this game is not rated</string>
+    <string name="game_over">Game over</string>
+    <string name="play_again">Play again</string>
+    <string name="close">Close</string>
+    <string name="review_game">Review</string>
+    <string name="analysis_title">How the game went</string>
+    <string name="analysis_unavailable">The engine isn\'t running, so the game can\'t be analysed</string>
+    <string name="show_eval">Show evaluation</string>
+    <string name="hide_eval">Hide evaluation</string>
+    <string name="review_move">Move %1$d: %2$s plays %3$s</string>
+    <string name="review_tag_mistake">Mistake</string>
+    <string name="review_tag_blunder">Blunder</string>
+    <string name="review_better">Engine prefers %1$s (arrow)</string>
+    <string name="review_swing">%1$s → %2$s</string>
+    <string name="review_now">Position now · %1$s</string>
+    <string name="review_end">Final position · %1$s</string>
+    <string name="graph_red_tick">R+%1$d</string>
+    <string name="graph_black_tick">B+%1$d</string>
+    <string name="review_same">Same as the engine</string>
+    <string name="review_same_deep">Same as the engine on a longer look</string>
+    <string name="review_better_deep">On a longer look the engine prefers %1$s (arrow)</string>
+    <string name="review_deep_running">looking deeper…</string>
+    <string name="review_progress">Looking over the game… %1$d/%2$d</string>
+    <string name="review_verifying">Checking possible mistakes… %1$d/%2$d</string>
+    <string name="review_running">Looking over the game…</string>
+    <string name="review_none">No clear mistakes in this game.</string>
 
     <!-- Toasts and snackbars -->
-    <string name="not_your_turn">不是你的回合</string>
-    <string name="illegal_move">非法移动</string>
-    <string name="replay_blocked">回放模式中，不能走棋</string>
-    <string name="hint_suggest">建议走 %1$s</string>
-    <string name="hint_unavailable">无法提供建议</string>
-    <string name="undo_none">没有可以悔的棋</string>
-    <string name="undo_done">已悔棋</string>
-    <string name="muted_toast">已静音</string>
-    <string name="unmuted_toast">已开启音效</string>
+    <string name="not_your_turn">Not your turn</string>
+    <string name="illegal_move">Illegal move</string>
+    <string name="replay_blocked">You can\'t move during a replay</string>
+    <string name="hint_suggest">Try %1$s</string>
+    <string name="hint_unavailable">No hint available</string>
+    <string name="undo_none">Nothing to undo</string>
+    <string name="undo_done">Move taken back</string>
+    <string name="muted_toast">Sound off</string>
+    <string name="unmuted_toast">Sound on</string>
 
     <!-- Dialogs -->
-    <string name="ok">确定</string>
-    <string name="cancel">取消</string>
-    <string name="resume_title">继续游戏</string>
-    <string name="resume_message">发现上次未完成的棋局，是否继续？</string>
-    <string name="resume_continue">继续</string>
-    <string name="undo_confirm_title">确认悔棋</string>
-    <string name="undo_confirm_message">确定要悔棋吗？</string>
-    <string name="mode_select_title">选择游戏模式</string>
-    <string name="abandon_title">放弃这一局？</string>
-    <string name="abandon_message">当前棋局还没下完，开新局会结束它。</string>
-    <string name="abandon_confirm">开新局</string>
-    <string name="play_red_vs_ai">我执红先手 vs AI</string>
-    <string name="play_black_vs_ai">我执黑后手 vs AI</string>
-    <string name="two_players">双人对战</string>
-    <string name="watch_ai">AI vs AI (观战)</string>
-    <string name="endgame_practice">残局练习</string>
-    <string name="endgame_item">%1$s%2$d步杀 · %3$s</string>
-    <string name="endgame_source">出自%1$s</string>
-    <string name="endgame_select_progress">残局练习（已解 %1$d / %2$d）</string>
-    <string name="endgame_goal">红先%1$d步杀 · 还剩%2$d步</string>
-    <string name="endgame_solved_title">解出来了！</string>
-    <string name="endgame_solved_message">「%1$s」，%2$d步杀成。</string>
-    <string name="endgame_failed_title">这次没杀成</string>
-    <string name="endgame_failed_message">%1$d步之内没能将死对方。可以再试一次，或者看看答案。</string>
-    <string name="endgame_next">下一题</string>
-    <string name="endgame_retry">再试一次</string>
-    <string name="endgame_solution">看答案</string>
-    <string name="endgame_solution_note">用下方的「下一步」一步步看答案，退出后可以自己再解一遍。</string>
-    <string name="endgame_select_title">选择残局</string>
-    <string name="difficulty_title">选择 AI 难度</string>
-    <string name="difficulty_first_title">你下象棋的水平？</string>
-    <string name="challenge_mode">挑战模式</string>
-    <string name="challenge_mode_note">计入积分，不能提示和悔棋。关掉就是练习模式，可以随时提示、悔棋，不影响积分。</string>
-    <string name="challenge_no_hint">挑战模式不能提示</string>
-    <string name="challenge_no_undo">挑战模式不能悔棋</string>
-    <string name="mode_challenge">挑战 · %1$s</string>
-    <string name="replay_title">棋谱回放</string>
-    <string name="replay_progress">第 %1$d / %2$d 步</string>
-    <string name="replay_next">下一步 ›</string>
-    <string name="replay_prev">‹ 上一步</string>
-    <string name="replay_start">« 开头</string>
-    <string name="replay_end">末尾 »</string>
-    <string name="replay_exit_short">退出</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="resume_title">Continue game</string>
+    <string name="resume_message">You have an unfinished game. Continue it?</string>
+    <string name="resume_continue">Continue</string>
+    <string name="undo_confirm_title">Take back</string>
+    <string name="undo_confirm_message">Take back your last move?</string>
+    <string name="mode_select_title">Choose a game</string>
+    <string name="abandon_title">Give up this game?</string>
+    <string name="abandon_message">The game on the board isn\'t finished. Starting a new one ends it.</string>
+    <string name="abandon_confirm">New game</string>
+    <string name="play_red_vs_ai">Play red, move first, vs AI</string>
+    <string name="play_black_vs_ai">Play black, move second, vs AI</string>
+    <string name="two_players">Two players</string>
+    <string name="watch_ai">AI vs AI (watch)</string>
+    <string name="endgame_practice">Endgame practice</string>
+    <string name="endgame_item">%1$sMate in %2$d · %3$s</string>
+    <string name="endgame_source">From %1$s</string>
+    <string name="endgame_select_progress">Endgames (%1$d of %2$d solved)</string>
+    <string name="endgame_goal">Red mates in %1$d · %2$d left</string>
+    <string name="endgame_solved_title">Solved!</string>
+    <string name="endgame_solved_message">%1$s: mate in %2$d.</string>
+    <string name="endgame_failed_title">Not this time</string>
+    <string name="endgame_failed_message">No mate within %1$d moves. Try again, or see the solution.</string>
+    <string name="endgame_next">Next puzzle</string>
+    <string name="endgame_retry">Try again</string>
+    <string name="endgame_solution">Solution</string>
+    <string name="endgame_solution_note">Step through the solution with Next below; exit to try it yourself.</string>
+    <string name="endgame_select_title">Choose an endgame</string>
+    <string name="difficulty_title">AI level</string>
+    <string name="difficulty_first_title">How well do you play?</string>
+    <string name="challenge_mode">Challenge mode</string>
+    <string name="challenge_mode_note">Counts towards your rating; no hints or take-backs. Off is practice: hints and take-backs whenever you like, rating untouched.</string>
+    <string name="challenge_no_hint">No hints in challenge mode</string>
+    <string name="challenge_no_undo">No take-backs in challenge mode</string>
+    <string name="mode_challenge">Challenge · %1$s</string>
+    <string name="replay_title">Replay game</string>
+    <string name="replay_progress">Move %1$d / %2$d</string>
+    <string name="replay_next">Next ›</string>
+    <string name="replay_prev">‹ Back</string>
+    <string name="replay_start">« Start</string>
+    <string name="replay_end">End »</string>
+    <string name="replay_exit_short">Exit</string>
     <string name="replay_counter">%1$d/%2$d</string>
-    <string name="replay_at_end">已到最后一步</string>
-    <string name="replay_at_start">已到第一步</string>
-    <string name="replay_exited">已退出回放</string>
-    <string name="replay_none">没有可回放的棋谱</string>
-    <string name="mute">静音</string>
-    <string name="unmute">取消静音</string>
-    <string name="export">导出棋谱</string>
-    <string name="my_stats">战绩</string>
-    <string name="leaderboard">排行榜</string>
-    <string name="leaderboard_sign_in_failed">登录 Google Play 游戏后才能看排行榜</string>
-    <string name="leaderboard_unavailable">排行榜暂时打不开</string>
-    <string name="about">关于</string>
-    <string name="stats_message">等级: %1$s\n积分: %2$d\n\n总局数: %3$d\n胜: %4$d  负: %5$d  平: %6$d\n胜率: %7$s</string>
-    <string name="export_none">没有棋谱可导出</string>
-    <string name="export_title">中国象棋棋谱</string>
-    <string name="export_date">日期: %1$s</string>
-    <string name="export_mode">模式: %1$s</string>
-    <string name="export_moves">回合数: %1$d</string>
-    <string name="export_time">用时: 红方 %1$s · 黑方 %2$s · 合计 %3$s</string>
-    <string name="export_result">结果: %1$s</string>
-    <string name="result_unfinished">未结束</string>
-    <string name="about_title">关于中国象棋</string>
-    <string name="about_body">中国象棋 %1$s\n\n专业级 AI 引擎特性:\n• Pikafish NNUE 强力深度博弈\n• 置换表与静态搜索\n• 走法排序与静止搜索优化\n• 动态 ELO 积分天梯系统\n\n%2$s</string>
+    <string name="replay_at_end">At the last move</string>
+    <string name="replay_at_start">At the first move</string>
+    <string name="replay_exited">Replay closed</string>
+    <string name="replay_none">No moves to replay</string>
+    <string name="mute">Sound off</string>
+    <string name="unmute">Sound on</string>
+    <string name="export">Export moves</string>
+    <string name="my_stats">My record</string>
+    <string name="leaderboard">Leaderboard</string>
+    <string name="leaderboard_sign_in_failed">Sign in to Google Play Games to see the leaderboard</string>
+    <string name="leaderboard_unavailable">The leaderboard can\'t be opened right now</string>
+    <string name="about">About</string>
+    <string name="stats_message">Title: %1$s\nRating: %2$d\n\nGames: %3$d\nWon: %4$d  Lost: %5$d  Drawn: %6$d\nWin rate: %7$s</string>
+    <string name="export_none">No moves to export</string>
+    <string name="export_title">Chinese chess game record</string>
+    <string name="export_date">Date: %1$s</string>
+    <string name="export_mode">Mode: %1$s</string>
+    <string name="export_moves">Moves: %1$d</string>
+    <string name="export_time">Time: Red %1$s · Black %2$s · Total %3$s</string>
+    <string name="export_result">Result: %1$s</string>
+    <string name="result_unfinished">Unfinished</string>
+    <string name="about_title">About Chinese Chess</string>
+    <string name="about_body">Chinese Chess %1$s\n\nThe opponent is Pikafish, the NNUE engine, running on your phone.</string>
 
     <!-- Order matches GameController.AIDifficulty -->
     <string-array name="difficulty_notes">
-        <item>刚学会走棋，电脑常常失误</item>
-        <item>认得基本杀法，电脑偶有失误</item>
-        <item>下过不少棋，电脑不再送子</item>
-        <item>有一定功底</item>
-        <item>业余高手</item>
-        <item>接近职业水平</item>
-        <item>极难取胜</item>
-        <item>引擎全力，超越人类</item>
+        <item>Just learnt the moves; the AI often slips</item>
+        <item>Know the basic mates; the AI slips now and then</item>
+        <item>Played a fair bit; the AI no longer gives pieces away</item>
+        <item>A solid club player</item>
+        <item>A strong amateur</item>
+        <item>Close to professional</item>
+        <item>Very hard to beat</item>
+        <item>The engine at full strength, beyond any human</item>
     </string-array>
     <string-array name="difficulty_short">
-        <item>新手</item>
-        <item>入门</item>
-        <item>初级</item>
-        <item>中级</item>
-        <item>高级</item>
-        <item>专业</item>
-        <item>大师</item>
-        <item>棋圣</item>
+        <item>Novice</item>
+        <item>Learner</item>
+        <item>Beginner</item>
+        <item>Intermediate</item>
+        <item>Advanced</item>
+        <item>Professional</item>
+        <item>Master</item>
+        <item>Grandmaster</item>
     </string-array>
-    <!-- Player titles by rating, lowest first (RatingSystem.PlayerStats.rankIndex). -->
     <string-array name="rank_titles">
-        <item>初学</item>
-        <item>新手</item>
-        <item>棋友</item>
-        <item>高手</item>
-        <item>专家</item>
-        <item>大师</item>
+        <item>Newcomer</item>
+        <item>Novice</item>
+        <item>Club player</item>
+        <item>Strong player</item>
+        <item>Expert</item>
+        <item>Master</item>
     </string-array>
-    <!-- Red's file numbers along the bottom edge of the board, left to right. -->
     <string-array name="board_bottom_files">
-        <item>九</item><item>八</item><item>七</item><item>六</item><item>五</item><item>四</item><item>三</item><item>二</item><item>一</item>
+        <item>9</item><item>8</item><item>7</item><item>6</item><item>5</item><item>4</item><item>3</item><item>2</item><item>1</item>
     </string-array>
-    <string name="review_prev_mistake">上一处失误</string>
-    <string name="review_next_mistake">下一处失误</string>
-    <string name="review_no_mistake">这个方向没有更多失误</string>
-    <string name="jade_game_title">对弈</string>
-    <string name="jade_review_title">复盘</string>
-    <string name="theme_title">界面主题</string>
-    <string name="theme_light">月白青玉 · 浅色</string>
-    <string name="theme_dark">墨玉夜山 · 深色</string>
-    <string name="theme_system">跟随系统</string>
+    <string name="review_prev_mistake">Previous mistake</string>
+    <string name="review_next_mistake">Next mistake</string>
+    <string name="review_no_mistake">No more mistakes in this direction</string>
+    <string name="jade_game_title">Xiangqi</string>
+    <string name="jade_review_title">Review</string>
+    <string name="theme_title">Appearance</string>
+    <string name="theme_light">Moon Jade · Light</string>
+    <string name="theme_dark">Night Jade · Dark</string>
+    <string name="theme_system">Follow system</string>
     <!-- Playing a friend online (also against the web version) -->
-    <string name="online_play">和朋友联机</string>
-    <string name="online_create">创建房间</string>
-    <string name="online_join">输入房间号加入</string>
-    <string name="online_pick_side">你执哪一方？</string>
-    <string name="online_side_red">执红（先走）</string>
-    <string name="online_side_black">执黑（后走）</string>
-    <string name="online_side_random">随机</string>
-    <string name="online_connecting">正在连接…</string>
-    <string name="online_room_title">房间已开好</string>
-    <string name="online_room_message">你执%1$s。把房间号发给朋友：对方在「中国象棋」App 里选「和朋友联机 → 输入房间号加入」，或者在网页版的「在线对战」里加入。</string>
-    <string name="online_waiting">等朋友加入…</string>
-    <string name="online_share">分享</string>
-    <string name="online_cancel_room">取消房间</string>
-    <string name="online_share_title">发送房间号</string>
-    <string name="online_share_text">来和我下一盘象棋吧！房间号：%1$s\n在「中国象棋」App 里选「和朋友联机」加入，或者用网页：%2$s</string>
-    <string name="online_join_title">加入房间</string>
-    <string name="online_join_hint">6 位房间号</string>
-    <string name="online_join_button">加入</string>
-    <string name="online_code_invalid">房间号是 6 位字母或数字</string>
-    <string name="online_not_found">没有这个房间，请核对房间号</string>
-    <string name="online_full">这个房间已经有两位棋手了</string>
-    <string name="online_finished">这个房间的棋已经下完了</string>
-    <string name="online_network_error">连不上服务器，请检查网络后再试</string>
-    <string name="online_error_title">没能进入房间</string>
-    <string name="online_retry">重试</string>
-    <string name="online_already">你正在一盘联机对局中</string>
-    <string name="online_joined">朋友已加入，开始对局！</string>
-    <string name="online_you_play">你执%1$s，开始对局！</string>
-    <string name="mode_online">联机 · %1$s</string>
-    <string name="mode_online_long">联机对局 · 房间 %1$s · 我执%2$s</string>
-    <string name="role_you">你</string>
-    <string name="role_friend_online">在线</string>
-    <string name="role_friend_offline">离线</string>
-    <string name="role_friend_waiting">未加入</string>
-    <string name="online_your_move">轮到你走</string>
-    <string name="online_their_move">等朋友走</string>
-    <string name="online_you_in_check">你被将军！</string>
-    <string name="online_they_in_check">将军！等朋友应将</string>
-    <string name="online_waiting_short">等朋友加入</string>
-    <string name="online_reconnecting">正在重新连接…</string>
-    <string name="online_friend_offline_status">朋友离线 · %1$s</string>
-    <string name="online_rejoining">正在回到房间 %1$s…</string>
-    <string name="online_rejoin_failed">没能回到房间 %1$s</string>
-    <string name="online_ended_away">房间 %1$s 的对局已经结束</string>
-    <string name="online_room_closed">房间已经关闭</string>
-    <string name="online_resign">认输</string>
-    <string name="online_leave">离开</string>
-    <string name="online_resign_title">认输？</string>
-    <string name="online_resign_message">这一局就算你输了。</string>
-    <string name="online_leave_title">离开对局？</string>
-    <string name="online_leave_message">对局还在进行，离开就算认输。</string>
-    <string name="online_you_win">你赢了！</string>
-    <string name="online_you_lose">你输了</string>
-    <string name="online_draw">和棋</string>
-    <string name="online_reason_checkmate">将死</string>
-    <string name="online_reason_stalemate">困毙，无子可走</string>
-    <string name="online_reason_perpetual">长将判负</string>
-    <string name="online_reason_perpetual_chase">长捉判负</string>
-    <string name="online_reason_repetition">三次重复局面</string>
-    <string name="online_reason_unknown">对局已结束</string>
-    <string name="online_reason_you_resigned">你认输了</string>
-    <string name="online_reason_they_resigned">朋友认输了</string>
-    <string name="online_no_undo">联机对局不能悔棋</string>
-    <string name="online_after_game">对局结束后才能复盘和回放</string>
-    <string name="online_move_failed">这步棋没有发出去，已经撤回</string>
-    <string name="online_game_over">这一局已经结束</string>
-    <string name="menu_settings">设置</string>
+    <string name="online_play">Play a friend online</string>
+    <string name="online_create">Create a room</string>
+    <string name="online_join">Join with a code</string>
+    <string name="online_pick_side">Which side will you play?</string>
+    <string name="online_side_red">Red (moves first)</string>
+    <string name="online_side_black">Black (moves second)</string>
+    <string name="online_side_random">Random</string>
+    <string name="online_connecting">Connecting…</string>
+    <string name="online_room_title">Your room is open</string>
+    <string name="online_room_message">You play %1$s. Send the code to a friend: they join in the Chinese Chess app (Play a friend online, then Join with a code) or in the web version (Online).</string>
+    <string name="online_waiting">Waiting for your friend…</string>
+    <string name="online_share">Share</string>
+    <string name="online_cancel_room">Cancel room</string>
+    <string name="online_share_title">Send the room code</string>
+    <string name="online_share_text">Play Chinese chess with me! Room code: %1$s\nJoin in the Chinese Chess app (Play a friend online), or on the web: %2$s</string>
+    <string name="online_join_title">Join a room</string>
+    <string name="online_join_hint">6-character code</string>
+    <string name="online_join_button">Join</string>
+    <string name="online_code_invalid">A room code is 6 letters or digits</string>
+    <string name="online_not_found">No room with that code. Check it and try again.</string>
+    <string name="online_full">That room already has two players</string>
+    <string name="online_finished">The game in that room has finished</string>
+    <string name="online_network_error">Couldn\'t reach the server. Check your connection and try again.</string>
+    <string name="online_error_title">Couldn\'t enter the room</string>
+    <string name="online_retry">Try again</string>
+    <string name="online_already">You\'re already in an online game</string>
+    <string name="online_joined">Your friend joined. Game on!</string>
+    <string name="online_you_play">You play %1$s. Game on!</string>
+    <string name="mode_online">Online · %1$s</string>
+    <string name="mode_online_long">Online game · room %1$s · I played %2$s</string>
+    <string name="role_you">You</string>
+    <string name="role_friend_online">Online</string>
+    <string name="role_friend_offline">Offline</string>
+    <string name="role_friend_waiting">Not joined</string>
+    <string name="online_your_move">Your move</string>
+    <string name="online_their_move">Your friend\'s move</string>
+    <string name="online_you_in_check">You\'re in check!</string>
+    <string name="online_they_in_check">Check! Your friend\'s move</string>
+    <string name="online_waiting_short">Waiting for your friend</string>
+    <string name="online_reconnecting">Reconnecting…</string>
+    <string name="online_friend_offline_status">Friend offline · %1$s</string>
+    <string name="online_rejoining">Going back to room %1$s…</string>
+    <string name="online_rejoin_failed">Couldn\'t get back to room %1$s</string>
+    <string name="online_ended_away">The game in room %1$s has ended</string>
+    <string name="online_room_closed">The room has been closed</string>
+    <string name="online_resign">Resign</string>
+    <string name="online_leave">Leave</string>
+    <string name="online_resign_title">Resign?</string>
+    <string name="online_resign_message">This game will count as a loss.</string>
+    <string name="online_leave_title">Leave the game?</string>
+    <string name="online_leave_message">The game is still on; leaving resigns it.</string>
+    <string name="online_you_win">You win!</string>
+    <string name="online_you_lose">You lose</string>
+    <string name="online_draw">Draw</string>
+    <string name="online_reason_checkmate">Checkmate</string>
+    <string name="online_reason_stalemate">Stalemate: no legal move</string>
+    <string name="online_reason_perpetual">Perpetual check loses</string>
+    <string name="online_reason_perpetual_chase">Perpetual chase loses</string>
+    <string name="online_reason_repetition">Same position three times</string>
+    <string name="online_reason_unknown">The game has ended</string>
+    <string name="online_reason_you_resigned">You resigned</string>
+    <string name="online_reason_they_resigned">Your friend resigned</string>
+    <string name="online_no_undo">No take-backs in an online game</string>
+    <string name="online_after_game">Review and replay open once the game is over</string>
+    <string name="online_move_failed">That move didn\'t go through and was taken back</string>
+    <string name="online_game_over">This game is over</string>
+    <string name="menu_settings">Settings</string>
 </resources>

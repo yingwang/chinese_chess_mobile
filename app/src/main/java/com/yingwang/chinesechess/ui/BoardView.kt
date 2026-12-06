@@ -32,6 +32,13 @@ class BoardView @JvmOverloads constructor(
     private var board: Board = Board.createInitialBoard()
     private var selectedPosition: Position? = null
     private var legalMoves: List<Move> = emptyList()
+    /**
+     * Hash of the position [selectedPosition] and [legalMoves] were worked out on. The board
+     * handed in during a game is the controller's own, changed in place, so only this tells
+     * that the position has moved on under a selection.
+     */
+    private var selectionHash = 0L
+    private val tap = BoardTap()
     private var onMoveListener: ((Move) -> Unit)? = null
 
     // Animation state
@@ -47,6 +54,12 @@ class BoardView @JvmOverloads constructor(
         /** Vertical margin outside the grid, in cells; wider so the file numbers fit. */
         private const val MARGIN_Y = 0.8f
         const val ASPECT_HEIGHT_CELLS = 9f + 2 * MARGIN_Y
+        /**
+         * How far (in cells) the grid sits above the middle of the frame. The pieces' rims and
+         * shadows reach further below the bottom rank than above the top one, so the band for
+         * the bottom file numbers takes a little of the top one's room to keep them clear.
+         */
+        private const val GRID_RAISE = 0.05f
         private val TOP_FILES = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9")
     }
 
@@ -106,9 +119,10 @@ class BoardView @JvmOverloads constructor(
         typeface = calligraphy
     }
 
+    // Full board_coord, with no extra alpha: the file numbers are what the notation is read
+    // against, and at 190 they were the faintest text on the screen.
     private val coordPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = coordColor
-        alpha = 190
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
     }
@@ -245,8 +259,9 @@ class BoardView @JvmOverloads constructor(
     }
 
     /**
-     * Turned round for a player on black in an online game: black's pieces at the bottom. Only
-     * the drawing and the touch turn (see [BoardOrientation]); the file numbers swap edges.
+     * Turned round for a player on black, online or against the AI: black's pieces at the
+     * bottom. Only the drawing and the touch turn (see [BoardOrientation]); the file numbers
+     * swap edges.
      */
     var flipped = false
         set(value) {
@@ -273,8 +288,17 @@ class BoardView @JvmOverloads constructor(
 
     fun setBoard(newBoard: Board) {
         if (animatingMove != null) return // defer during animation
+        val replaced = newBoard !== board
         board = newBoard
+        // A selection left from an earlier position (picked up while the AI thought, or before
+        // a new game) drew stale move dots, and a tap on one of them was taken for that old move.
+        if (replaced) clearSelection() else dropStaleSelection()
         invalidate()
+    }
+
+    /** Clears the selection if the position it was worked out on is no longer on the board. */
+    private fun dropStaleSelection() {
+        if (selectedPosition != null && board.getPositionHash() != selectionHash) clearSelection()
     }
 
     fun setOnMoveListener(listener: (Move) -> Unit) {
@@ -317,6 +341,9 @@ class BoardView @JvmOverloads constructor(
     // ── Animation ──
 
     fun animateMove(move: Move, preBoard: Board, onComplete: () -> Unit) {
+        // Any selection belongs to the position this move leaves (only the side to move can
+        // pick a piece up), so it goes now rather than riding along on the animation.
+        clearSelection()
         animatingMove = move
         preMoveBoard = preBoard
         animationProgress = 0f
@@ -396,14 +423,15 @@ class BoardView @JvmOverloads constructor(
         cellSize = minOf(boardWidth / 9f, boardHeight / ASPECT_HEIGHT_CELLS)
 
         offsetX = paddingLeft + (boardWidth - cellSize * 8) / 2
-        offsetY = paddingTop + (boardHeight - cellSize * 9) / 2
+        offsetY = paddingTop + (boardHeight - cellSize * 9) / 2 - cellSize * GRID_RAISE
 
         linePaint.strokeWidth = (cellSize * 0.018f).coerceAtLeast(1.5f)
         thickLinePaint.strokeWidth = (cellSize * 0.03f).coerceAtLeast(3f)
         markerPaint.strokeWidth = (cellSize * 0.025f).coerceAtLeast(1.5f)
         riverTextPaint.textSize = cellSize * 0.56f
         riverTextPaint.letterSpacing = 0.55f
-        coordPaint.textSize = cellSize * 0.2f
+        // Was 0.2 of a cell, about 9 sp on a phone: too small to read the files off.
+        coordPaint.textSize = cellSize * 0.26f
         redTextPaint.textSize = cellSize * 0.54f
         blackTextPaint.textSize = cellSize * 0.54f
 
@@ -415,9 +443,9 @@ class BoardView @JvmOverloads constructor(
 
     private fun boardRect() = RectF(
         offsetX - cellSize * MARGIN_X,
-        offsetY - cellSize * MARGIN_Y,
+        offsetY - cellSize * (MARGIN_Y - GRID_RAISE),
         offsetX + cellSize * (8 + MARGIN_X),
-        offsetY + cellSize * (9 + MARGIN_Y)
+        offsetY + cellSize * (9 + MARGIN_Y + GRID_RAISE)
     )
 
     private fun buildSurface(w: Int, h: Int): Bitmap? {
@@ -486,7 +514,7 @@ class BoardView @JvmOverloads constructor(
         val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = lineColor
             style = Paint.Style.STROKE
-            strokeWidth = cellSize * 0.02f
+            strokeWidth = (cellSize * 0.015f).coerceAtLeast(1f)
             strokeJoin = Paint.Join.ROUND
         }
         for (corner in 0..3) {
@@ -494,7 +522,10 @@ class BoardView @JvmOverloads constructor(
             c.translate(if (corner % 2 == 0) bounds.left else bounds.right,
                 if (corner < 2) bounds.top else bounds.bottom)
             c.scale(if (corner % 2 == 0) 1f else -1f, if (corner < 2) 1f else -1f)
-            val u = cellSize * 0.10f
+            // Half the old size, tucked into the corner: at 0.1 of a cell the fret reached the
+            // first and last file numbers and its lines ran through them (the 一 vanished in it).
+            // It now ends a quarter cell from the corner, clear of the numbers and the pieces.
+            val u = cellSize * 0.05f
             val fret = Path().apply {
                 moveTo(u, 5 * u); lineTo(u, u); lineTo(5 * u, u)
                 moveTo(2 * u, 4 * u); lineTo(2 * u, 2 * u); lineTo(4 * u, 2 * u)
@@ -570,8 +601,11 @@ class BoardView @JvmOverloads constructor(
 
     private fun drawCoordinates(c: Canvas) {
         val fm = coordPaint.fontMetrics
-        val topY = offsetY - cellSize * 0.58f - (fm.ascent + fm.descent) / 2f
-        val bottomY = offsetY + cellSize * 9.58f - (fm.ascent + fm.descent) / 2f
+        // Each row is centred in the band between the frame and the pieces. The bottom one sits
+        // lower than the top one, past the rims and shadows of the pieces on the bottom rank
+        // (see GRID_RAISE); it used to touch them.
+        val topY = offsetY - cellSize * 0.54f - (fm.ascent + fm.descent) / 2f
+        val bottomY = offsetY + cellSize * 9.62f - (fm.ascent + fm.descent) / 2f
         // Each side's files run from its own right: black's 1-9 along black's edge, red's along
         // red's. Turned round, the edges swap and each row reads the other way.
         for (col in 0..8) {
@@ -739,22 +773,50 @@ class BoardView @JvmOverloads constructor(
         }
     var onBlockedTouch: (() -> Unit)? = null
 
+    /**
+     * Picking a piece up or putting it back answers the finger going down, but a move waits for
+     * it to lift on the same point (see [BoardTap]). Moving on the press let a back swipe from
+     * the screen edge, or a slip, play a move that could not be taken back: online it was sent
+     * at once.
+     */
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (animatingMove != null) return true // block during animation
+        if (animatingMove != null) {
+            tap.cancel()
+            return true // block during animation
+        }
         if (!acceptsInput) {
-            if (event.action == MotionEvent.ACTION_DOWN) onBlockedTouch?.invoke()
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) onBlockedTouch?.invoke()
             return true
         }
 
-        if (event.action == MotionEvent.ACTION_DOWN) {
-            val touchedPos = getTouchedPosition(event.x, event.y)
-            touchedPos?.let { pos ->
-                handleTouch(pos)
-                return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val pos = getTouchedPosition(event.x, event.y)
+                if (pos == null) {
+                    tap.cancel()
+                    return super.onTouchEvent(event)
+                }
+                dropStaleSelection()
+                val isMove = selectedPosition != null && legalMoves.any { it.to == pos }
+                tap.down(pos, isMove)
+                if (!isMove) handleTouch(pos)
             }
+            MotionEvent.ACTION_MOVE -> tap.moveTo(getTouchedPosition(event.x, event.y))
+            MotionEvent.ACTION_UP -> {
+                val pos = getTouchedPosition(event.x, event.y)
+                val completed = pos != null && pos == tap.pressed
+                val target = tap.lift(pos)
+                // The tap is reported as a click for accessibility; the board has no click listener.
+                if (completed) performClick()
+                if (target != null) commitMove(target)
+            }
+            // A second finger, or the system taking the gesture (a back swipe): no move.
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> tap.cancel()
         }
-        return super.onTouchEvent(event)
+        return true
     }
+
+    override fun performClick(): Boolean = super.performClick()
 
     private fun getTouchedPosition(x: Float, y: Float): Position? {
         val col = ((x - offsetX + cellSize / 2) / cellSize).toInt()
@@ -763,23 +825,13 @@ class BoardView @JvmOverloads constructor(
         return BoardOrientation.fromScreen(row, col, flipped)
     }
 
+    /** A press that is not a move: picks up a piece of the side to move, or puts the selection down. */
     private fun handleTouch(pos: Position) {
         val piece = board.getPiece(pos)
-
-        selectedPosition?.let {
-            val move = legalMoves.find { it.to == pos }
-            if (move != null) {
-                onMoveListener?.invoke(move)
-                selectedPosition = null
-                legalMoves = emptyList()
-                invalidate()
-                return
-            }
-        }
-
         if (piece != null && piece.color == board.currentPlayer && (selectableColor == null || piece.color == selectableColor)) {
             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             selectedPosition = pos
+            selectionHash = board.getPositionHash()
             legalMoves = piece.getLegalMoves(board).filter { move ->
                 val testBoard = board.makeMove(move)
                 !testBoard.isInCheck(piece.color)
@@ -792,9 +844,57 @@ class BoardView @JvmOverloads constructor(
         }
     }
 
-    fun clearSelection() {
+    /** The finger lifted on [target], where it went down: the selected piece moves there. */
+    private fun commitMove(target: Position) {
+        // The position may have changed between press and lift; then the selection is void.
+        dropStaleSelection()
+        if (selectedPosition == null) return
+        val move = legalMoves.find { it.to == target } ?: return
+        onMoveListener?.invoke(move)
         selectedPosition = null
         legalMoves = emptyList()
         invalidate()
+    }
+
+    fun clearSelection() {
+        selectedPosition = null
+        legalMoves = emptyList()
+        tap.cancel()
+        invalidate()
+    }
+}
+
+/**
+ * One finger's tap on the board, followed from press to lift by the intersection under it. A
+ * press on a destination of the selected piece becomes a move only when the finger lifts on that
+ * same intersection; sliding off it, a second finger, or a cancelled gesture drops it.
+ */
+internal class BoardTap {
+    /** The intersection the finger went down on, while it has not left it. */
+    var pressed: Position? = null
+        private set
+    private var isMove = false
+
+    /** The finger went down on [pos]; [isMove] when that is a destination of the selected piece. */
+    fun down(pos: Position, isMove: Boolean) {
+        pressed = pos
+        this.isMove = isMove
+    }
+
+    /** The finger is over [pos] (null: off the grid); leaving the pressed point drops the tap. */
+    fun moveTo(pos: Position?) {
+        if (pos != pressed) cancel()
+    }
+
+    fun cancel() {
+        pressed = null
+        isMove = false
+    }
+
+    /** The finger lifted over [pos]: the destination to move to, if any. Ends the tap. */
+    fun lift(pos: Position?): Position? {
+        val target = pressed?.takeIf { isMove && it == pos }
+        cancel()
+        return target
     }
 }
