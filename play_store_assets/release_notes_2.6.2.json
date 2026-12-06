@@ -1,0 +1,10 @@
+[
+ {
+  "language": "en-US",
+  "text": "Unfinished games resume on launch, playing Black flips the board, and edge numbers are clearer. Moves wait for release so you can slide to cancel, and hints use a board arrow and top bar.\n\nEndings state who won and why; restarting a rated Challenge counts as a loss. Review has a bigger board, easier-to-tap buttons, and Back exits replay. Music yields to other apps, online rooms survive brief drops, AI errors go unrated, and the icon is new."
+ },
+ {
+  "language": "zh-CN",
+  "text": "打开应用现在会直接回到上次没下完的棋，不再先弹窗询问。执黑对电脑时棋盘会自动翻转，让黑子留在下方。棋盘边上的路数标记更大更清楚，不再被四角花纹压住。落子改为松手生效，按错了滑开手指就能取消。需要提示时，棋盘上会画出箭头并在上方状态条写出走法，不再弹出挡住按钮的提示条。\n\n对局结束时会直接说明你赢了还是输了，并写明将死、困毙、长将等原因。计分的挑战局中途重开会记一负，确认框会提前说明，练习局不受影响。复盘页的棋盘更大了，回放条按钮整条都能点到，回放中按返回键会退出回放，不再直接离开应用。\n\n别的应用正在放音乐或播客时，背景音乐不会响起。本次还换了新图标，并修复了联机对方暂时离线时房间提前关闭，以及电脑出现异常时仍计积分的问题。"
+ }
+]

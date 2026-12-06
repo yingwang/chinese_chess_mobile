@@ -100,14 +100,12 @@
     <!-- Dialogs -->
     <string name="ok">确定</string>
     <string name="cancel">取消</string>
-    <string name="resume_title">继续游戏</string>
-    <string name="resume_message">发现上次未完成的棋局，是否继续？</string>
-    <string name="resume_continue">继续</string>
     <string name="undo_confirm_title">确认悔棋</string>
     <string name="undo_confirm_message">确定要悔棋吗？</string>
     <string name="mode_select_title">选择游戏模式</string>
     <string name="abandon_title">放弃这一局？</string>
     <string name="abandon_message">当前棋局还没下完，开新局会结束它。</string>
+    <string name="abandon_challenge_loss">挑战局中途放弃记一负。</string>
     <string name="abandon_confirm">开新局</string>
     <string name="play_red_vs_ai">我执红先手 vs AI</string>
     <string name="play_black_vs_ai">我执黑后手 vs AI</string>

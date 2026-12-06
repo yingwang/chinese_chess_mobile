@@ -100,14 +100,12 @@
     <!-- Dialogs -->
     <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
-    <string name="resume_title">Continue game</string>
-    <string name="resume_message">You have an unfinished game. Continue it?</string>
-    <string name="resume_continue">Continue</string>
     <string name="undo_confirm_title">Take back</string>
     <string name="undo_confirm_message">Take back your last move?</string>
     <string name="mode_select_title">Choose a game</string>
     <string name="abandon_title">Give up this game?</string>
     <string name="abandon_message">The game on the board isn\'t finished. Starting a new one ends it.</string>
+    <string name="abandon_challenge_loss">A challenge game given up counts as a loss.</string>
     <string name="abandon_confirm">New game</string>
     <string name="play_red_vs_ai">Play red, move first, vs AI</string>
     <string name="play_black_vs_ai">Play black, move second, vs AI</string>

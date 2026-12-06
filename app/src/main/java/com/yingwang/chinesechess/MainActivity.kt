@@ -182,32 +182,37 @@ class MainActivity : AppCompatActivity() {
         gameController.startNewGame()
         startClockUpdates()
 
-        // An online game the app was taken away from comes first: go back to its room.
+        // An online game the app was taken away from comes first: go back to its room. Nothing
+        // saved on this phone is picked up beside it (rejoinSavedOnlineGame drops it).
         if (rejoinSavedOnlineGame()) return
 
-        if (!gameController.hasSavedGame(this) && preferredDifficulty() == null) {
-            showDifficultyDialog(firstRun = true)
-        }
+        // A game left unfinished is put back on the board without a question. A dialog used to
+        // ask ("Continue game") over an empty board at every cold start, and its other button
+        // deleted the game; New game, in More, is the way to start afresh.
+        if (gameController.hasSavedGame(this) && resumeSavedGame()) return
 
-        if (gameController.hasSavedGame(this)) {
-            AlertDialog.Builder(this, R.style.ChessDialogTheme)
-                .setTitle(R.string.resume_title)
-                .setMessage(R.string.resume_message)
-                .setPositiveButton(R.string.resume_continue) { _, _ ->
-                    gameController.loadGame(this)
-                    updateGameModeDisplay()
-                    boardView.highlightMove(gameController.getMoveHistory().lastOrNull())
-                }
-                .setNegativeButton(R.string.new_game) { _, _ ->
-                    gameController.deleteSavedGame(this)
-                }
-                // Answered, not dismissed: a tap beside it or Back used to leave the save behind a
-                // fresh game, whose first move then overwrote it on the next save.
-                .setCancelable(false)
-                // A fresh game's first clock starts once the question is answered, not under it.
-                .setOnDismissListener { gameController.restartClockIfUnplayed() }
-                .show()
+        if (preferredDifficulty() == null) showDifficultyDialog(firstRun = true)
+    }
+
+    /**
+     * Puts the saved game back on the board at launch, as "Continue" in the dialog that used to
+     * ask did; the AI moves on if it is its turn (GameController.loadGame). A save that cannot
+     * be read, or holds a game already over (versions before 2.6.1 kept those), is dropped
+     * quietly for a new game, as on a launch with nothing saved. Returns whether a game was
+     * resumed.
+     */
+    private fun resumeSavedGame(): Boolean {
+        if (gameController.loadGame(this) && !gameController.isGameOver()) {
+            updateGameModeDisplay()
+            boardView.highlightMove(gameController.getMoveHistory().lastOrNull())
+            return true
         }
+        gameController.deleteSavedGame(this)
+        // Whatever of the save reached the board goes too, its mode and sides included.
+        gameController.setGameMode(GameMode.PLAYER_VS_AI, PieceColor.BLACK)
+        gameController.startNewGame()
+        updateGameModeDisplay()
+        return false
     }
 
     override fun onStart() {
@@ -622,11 +627,14 @@ class MainActivity : AppCompatActivity() {
         val side = sideName(board.currentPlayer)
         onlineSession?.let { return onlineStatusText(it) }
         val shownHint = currentHint()
+        val result = gameController.result()
         return when {
             board.isCheckmate() -> getString(R.string.wins, sideName(board.currentPlayer.opposite()))
             board.isStalemate() -> getString(R.string.stalemate_win_short, sideName(board.currentPlayer.opposite()))
+            // A challenge game given up (resignChallengeGame): said as an online resignation is.
+            result is GameController.GameResult.Resignation -> getString(GameOverText.reason(result))
             // Ended by repetition (长将, 长捉, or a draw), with moves still on the board.
-            gameController.result() != null -> resultShort(gameController.result()!!.winner)
+            result != null -> resultShort(result.winner)
             // A study whose moves ran out without mate.
             gameController.isEndgameMode() && gameController.isGameOver() -> getString(R.string.endgame_failed_title)
             // The hint asked for, until a move is made (also in a study, over its goal).
@@ -927,6 +935,8 @@ class MainActivity : AppCompatActivity() {
                 is GameController.GameResult.PerpetualCheck -> getString(R.string.perpetual_check_loss, sideName(result.winner))
                 is GameController.GameResult.PerpetualChase -> getString(R.string.perpetual_chase_loss, sideName(result.winner))
                 GameController.GameResult.RepetitionDraw -> getString(R.string.repetition_draw)
+                // Only a game against the AI is resigned this way; listed so the match stays whole.
+                is GameController.GameResult.Resignation -> getString(R.string.online_reason_you_resigned)
             }
         }
         val message = StringBuilder(headline)
@@ -1203,18 +1213,54 @@ class MainActivity : AppCompatActivity() {
         return gameController.getMoveHistory().isNotEmpty() && !gameController.isGameOver()
     }
 
-    /** Runs [action] at once, or after the player agrees to give up the game in progress. */
+    /**
+     * Runs [action] at once, or after the player agrees to give up the game in progress. Every
+     * way to replace that game (New game, a study, a room) comes through here. A challenge game
+     * the player has moved in is given up as a loss ([challengeResignable]): the question says so,
+     * and the game is resigned and rated before [action] runs, so a losing game can no longer
+     * be dropped for free. Anything else is given up as before, uncounted.
+     */
     private fun confirmAbandonThen(action: () -> Unit) {
         if (!gameInProgress()) {
             action()
             return
         }
+        val resigns = challengeResignable()
+        val message = if (resigns) getString(R.string.abandon_message) + "\n" + getString(R.string.abandon_challenge_loss)
+        else getString(R.string.abandon_message)
         AlertDialog.Builder(this, R.style.ChessDialogTheme)
             .setTitle(R.string.abandon_title)
-            .setMessage(R.string.abandon_message)
-            .setPositiveButton(R.string.abandon_confirm) { _, _ -> action() }
+            .setMessage(message)
+            .setPositiveButton(R.string.abandon_confirm) { _, _ ->
+                if (resigns) resignChallengeGame()
+                action()
+            }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    /**
+     * Whether giving up the game on the board counts as a loss: a challenge game against the AI,
+     * still on, in which the player has made a move, and rated at all (not one the fallback engine
+     * played in, GameController.fallbackPlayed). Practice, two players, two AIs and studies are
+     * given up uncounted, as is a challenge game the player has not yet moved in.
+     */
+    private fun challengeResignable(): Boolean {
+        if (!isRatedGame() || gameController.isGameOver() || gameController.fallbackPlayed) return false
+        val player = gameController.getAIColor().opposite()
+        return gameController.getMoveHistory().any { it.piece.color == player }
+    }
+
+    /**
+     * Ends the challenge game on the board as the player's loss and rates it, once, the way a game
+     * lost on the board is rated (showGameOver): no dialog, the status line says it was resigned.
+     */
+    private fun resignChallengeGame() {
+        gameController.resign() ?: return
+        RatingSystem.recordGame(this, gameController.getDifficulty(), 0.0)
+        Leaderboard.post(this)
+        boardView.highlightMove(gameController.getMoveHistory().lastOrNull())
+        updateStatus()
     }
 
     private fun showNewGameDialog() {
@@ -1237,7 +1283,7 @@ class MainActivity : AppCompatActivity() {
                     0 -> showDifficultyDialog(GameMode.PLAYER_VS_AI, PieceColor.BLACK)
                     1 -> showDifficultyDialog(GameMode.PLAYER_VS_AI, PieceColor.RED)
                     2 -> beginNewGame {
-                        // The game given up for this one is not offered again at the next launch.
+                        // The game given up for this one is not picked up again at the next launch.
                         gameController.deleteSavedGame(this)
                         gameController.setGameMode(GameMode.PLAYER_VS_PLAYER)
                         gameController.startNewGame()
@@ -1280,7 +1326,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startStudy(study: EndgameStudy) {
         beginNewGame {
-            // As with any new game, the one it replaces is not offered again at the next launch.
+            // As with any new game, the one it replaces is not picked up again at the next launch.
             gameController.deleteSavedGame(this)
             gameController.startEndgame(study)
         }
@@ -1464,7 +1510,7 @@ class MainActivity : AppCompatActivity() {
                     .apply()
 
                 beginNewGame {
-                    // A fresh game replaces the one on the board, which is not offered again at the
+                    // A fresh game replaces the one on the board, which is not picked up again at the
                     // next launch (nor, its setting changed, resumed as the other kind of game).
                     gameController.deleteSavedGame(this@MainActivity)
                     gameController.destroy()
@@ -1482,7 +1528,7 @@ class MainActivity : AppCompatActivity() {
                 if (firstRun) settings.edit().putString(KEY_DIFFICULTY, gameController.getDifficulty().name).apply()
             }
             .setOnDismissListener {
-                // As with the resume question at launch: the first clock starts after it.
+                // The first clock starts once the question is answered, not under it.
                 if (firstRun) gameController.restartClockIfUnplayed()
             }
             .show()
@@ -2271,6 +2317,8 @@ class MainActivity : AppCompatActivity() {
             is GameController.GameResult.PerpetualCheck -> OnlineProtocol.ResultType.PERPETUAL_CHECK
             is GameController.GameResult.PerpetualChase -> OnlineProtocol.ResultType.PERPETUAL_CHASE
             GameController.GameResult.RepetitionDraw -> OnlineProtocol.ResultType.REPETITION
+            // Not reached: an online resignation is written to the room, not played on the board.
+            is GameController.GameResult.Resignation -> OnlineProtocol.ResultType.RESIGN
         }
         val wire = OnlineProtocol.WireResult(type, result.winner)
         // The clocks stop on the last move.
@@ -2359,6 +2407,7 @@ internal object GameOverText {
         is GameController.GameResult.PerpetualCheck -> R.string.online_reason_perpetual
         is GameController.GameResult.PerpetualChase -> R.string.online_reason_perpetual_chase
         GameController.GameResult.RepetitionDraw -> R.string.online_reason_repetition
+        is GameController.GameResult.Resignation -> R.string.online_reason_you_resigned
     }
 }
 

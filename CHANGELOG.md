@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.2] - 2026-12-06
+
+### Changed
+- An unfinished game is put back on the board at launch, with no "Continue game" question; New game, in More, starts afresh. A save that cannot be read, or whose moves do not fit its starting position, is dropped for a new game
+- Giving up a challenge game the player has moved in counts as a loss: the question before a new game says so, and the game is resigned and rated before the new one starts. Practice games, games the fallback engine played in and games not yet moved in are given up uncounted
+- English is the default language; Simplified Chinese moves to values-zh, with a verbatim copy for Traditional Chinese systems so they keep Chinese
+- Hints are drawn as the suggestion arrow, with the move in the status line, instead of a snackbar over the buttons
+- A move is made when the finger lifts on the same point; sliding away or a cancelled gesture drops it
+- Against the AI the end of a game says won or lost, and why, including mate
+- The review panel hides the status and evaluation rows, so the board is larger; Back leaves a replay; playing Black against the AI turns the board round
+- File labels are larger and clear of the corner frets; the game-over, hint and dialog buttons are no longer in capitals in English
+- New jade 帥 icon
+
+### Fixed
+- Portrait lock restored (lost in a2f59ce)
+- Cancelling the level dialog no longer changes the game on the board; a new game started from a replay closes the replay first
+- AI vs AI pauses in the background; the thinking animation no longer piles up
+- Replay bar buttons are tappable over their full height
+- A game with a move from the fallback engine is not rated
+- Online: a finished room is deleted only when the opponent has left; a cold start into a finished room shows the final position and result
+- Font size, locale and keyboard changes no longer recreate the screen and lose a finished game or a review
+- Background music stays off while other audio plays and pauses when headphones are unplugged
+- The fallback search keeps to its time limit and does not store interrupted results
+
 ## [2.6.1] - 2026-11-21
 
 ### Fixed

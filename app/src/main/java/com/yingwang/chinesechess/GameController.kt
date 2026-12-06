@@ -13,6 +13,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -164,6 +165,11 @@ class GameController(
         object RepetitionDraw : GameResult() {
             override val winner: PieceColor? get() = null
         }
+        /**
+         * The player gave up a game against the AI (see [resign]): the AI's side wins, with no
+         * mate on the board to show it. An online resignation is the room's result, not this.
+         */
+        data class Resignation(override val winner: PieceColor) : GameResult()
     }
 
     fun setGameMode(mode: GameMode, aiColor: PieceColor = PieceColor.BLACK) {
@@ -697,6 +703,28 @@ class GameController(
     }
 
     /**
+     * The player gives up the game against the AI: it ends at once as the AI's win
+     * ([GameResult.Resignation]). As with any ending the clocks stop, the saved game goes and no
+     * more moves are played, the AI's one in hand included. It is not announced through
+     * [onGameOver]: the caller settles it (MainActivity.resignChallengeGame). Null, with nothing
+     * done, when there is no such game to give up, so a game is resigned once at most.
+     */
+    fun resign(): GameResult? {
+        val result = resignationOf(gameMode, inEndgame, gameOver, aiColor) ?: return null
+        // The AI's move being worked out is for a game now over.
+        gameGeneration++
+        stopForegroundSearch()
+        gameOver = true
+        lastResult = result
+        syncClock()
+        forgetSavedGame()
+        audio.playGameOverSound()
+        // As after a last move: the engine can look back over the game for a review.
+        scheduleBackgroundAnalysis()
+        return result
+    }
+
+    /**
      * Whether there is a move to take back: against the AI, one of the player's own (the AI's
      * opening move alone, when the player has black, is not one).
      */
@@ -945,8 +973,8 @@ class GameController(
     }
 
     /**
-     * A game nobody has moved in starts its clock afresh: the time spent on the dialogs shown at
-     * launch is not the first player's thinking.
+     * A game nobody has moved in starts its clock afresh: the time spent on the question asked
+     * at the first launch is not the first player's thinking.
      */
     fun restartClockIfUnplayed() {
         if (moveHistory.isNotEmpty()) return
@@ -1023,6 +1051,11 @@ class GameController(
         }
     }
 
+    /**
+     * Puts the saved game on the board, the AI moving on if it is its turn. False when there is
+     * none, or it cannot be read or its moves do not fit ([savedMoves]); part of it may be on the
+     * board by then, so the caller starts a new game instead (MainActivity.resumeSavedGame).
+     */
     fun loadGame(context: Context): Boolean {
         gameGeneration++
         interruptBackground()
@@ -1039,7 +1072,10 @@ class GameController(
             val json = JSONObject(jsonStr)
 
             // Restore game mode
-            gameMode = GameMode.valueOf(json.getString("gameMode"))
+            val savedMode = GameMode.valueOf(json.getString("gameMode"))
+            // An online game is never saved here (saveGame): a save that says so is not ours.
+            if (savedMode == GameMode.ONLINE) return false
+            gameMode = savedMode
             aiColor = PieceColor.valueOf(json.getString("aiColor"))
             // Absent from a save before 2.6.1: the setting decides, as it did then.
             savedChallenge = if (json.has(KEY_CHALLENGE)) json.optBoolean(KEY_CHALLENGE) else null
@@ -1050,6 +1086,10 @@ class GameController(
                 ?: Board.createInitialBoard()
             initialBoard = board.copy()
             endgame = json.optString("endgameId").takeIf { it.isNotEmpty() }?.let { EndgameStudies.byId(context, it) }
+            // Read against the starting position before any is played: the game is resumed at
+            // launch without a question now, so one whose moves do not fit is not resumed at all.
+            // A move from an empty square used to be skipped and the rest played on regardless.
+            val moves = savedMoves(initialBoard, json.getJSONArray("moves")) ?: return false
             replayMode = false
             moveHistory.clear()
             positionHashes.clear()
@@ -1059,18 +1099,11 @@ class GameController(
             redCapturedPieces.clear()
             blackCapturedPieces.clear()
 
-            val movesArray = json.getJSONArray("moves")
-            for (i in 0 until movesArray.length()) {
-                val moveJson = movesArray.getJSONObject(i)
-                val from = Position(moveJson.getInt("fromRow"), moveJson.getInt("fromCol"))
-                val to = Position(moveJson.getInt("toRow"), moveJson.getInt("toCol"))
-                val piece = board.getPiece(from) ?: continue
-                val capturedPiece = board.getPiece(to)
-                val move = Move(from, to, piece, capturedPiece)
-
+            for (move in moves) {
+                val capturedPiece = move.capturedPiece
                 if (capturedPiece != null) {
                     val captureValue = capturedPiece.type.baseValue
-                    if (piece.color == PieceColor.RED) {
+                    if (move.piece.color == PieceColor.RED) {
                         redScore += captureValue
                         redCapturedPieces.add(capturedPiece)
                     } else {
@@ -1085,7 +1118,8 @@ class GameController(
             }
 
             // A game that was already over when saved (older versions kept those) comes back over,
-            // quietly: its result was announced, and counted, the first time.
+            // quietly: its result was announced, and counted, the first time. At launch it is
+            // then left for a new game (MainActivity.resumeSavedGame).
             lastResult = resultOf(board, positionHashes, initialBoard, moveHistory)
             gameOver = lastResult != null || (endgame != null && endgameMovesLeft() <= 0)
 
@@ -1132,6 +1166,47 @@ class GameController(
 
         /** [fallbackPlayed] as saved with a game; false for a save from before it was kept. */
         internal fun savedFallbackPlayed(json: JSONObject): Boolean = json.optBoolean(KEY_FALLBACK_PLAYED, false)
+
+        /**
+         * The moves of a saved game ([saved], as [saveGame] writes them), read from [start], the
+         * position it began from: each with the piece that moved and the one it took. Null when
+         * they do not fit that position (a square off the board, none or another piece on the
+         * square moved from) or a field is missing: not a game to put back on the board.
+         * Whether each move is legal is not asked; the engine's were never checked against the
+         * app's own rules when played, and a game it played must still load.
+         */
+        internal fun savedMoves(start: Board, saved: JSONArray): List<Move>? {
+            val board = start.copy()
+            val moves = ArrayList<Move>(saved.length())
+            try {
+                for (i in 0 until saved.length()) {
+                    val moveJson = saved.getJSONObject(i)
+                    val from = Position(moveJson.getInt("fromRow"), moveJson.getInt("fromCol"))
+                    val to = Position(moveJson.getInt("toRow"), moveJson.getInt("toCol"))
+                    if (!to.isValid()) return null
+                    val piece = board.getPiece(from) ?: return null
+                    // The save names the piece too; one from before it did has nothing to compare.
+                    val type = moveJson.optString("pieceType")
+                    val color = moveJson.optString("pieceColor")
+                    if (type.isNotEmpty() && type != piece.type.name) return null
+                    if (color.isNotEmpty() && color != piece.color.name) return null
+                    val move = Move(from, to, piece, board.getPiece(to))
+                    board.makeMoveInPlace(move)
+                    moves.add(move)
+                }
+            } catch (e: JSONException) {
+                return null
+            }
+            return moves
+        }
+
+        /**
+         * The result when the player gives up ([resign]): the AI's win, in a game against it that
+         * is still on. Null for anything else: a game already over, a study, two players, two
+         * AIs, or an online game, whose resignation goes through its room.
+         */
+        internal fun resignationOf(mode: GameMode, study: Boolean, over: Boolean, aiColor: PieceColor): GameResult.Resignation? =
+            if (mode == GameMode.PLAYER_VS_AI && !study && !over) GameResult.Resignation(aiColor) else null
 
         /**
          * How the game stands on [board], reached from [start] by [moves] through the positions
