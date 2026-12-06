@@ -45,11 +45,11 @@ import kotlin.math.min
  * move that throws a won game away is scored as usual, and so is one that walks into a mate.
  * A mate in 3 played as a mate in 5 is won before and after, and is not scored.
  *
- * A score is the accuracies of its moves put together ([combine]): halfway between their
- * plain mean and their harmonic mean. In the plain mean a few moves that threw the game away
- * are lost among the many that did not; the harmonic mean leans towards the worst of them. An
- * accuracy counts as [FLOOR] at least in the harmonic mean, so that one move at 0 does not
- * take the whole score there.
+ * The total, and the score of a phase of the game, is the accuracies of its moves put together
+ * ([combine]): halfway between their plain mean and their harmonic mean. In the plain mean a
+ * few moves that threw the game away are lost among the many that did not; the harmonic mean
+ * leans towards the worst of them. An accuracy counts as [FLOOR] at least in the harmonic
+ * mean, so that one move at 0 does not take the whole score there.
  *
  * The numbers above ([WON], [LOST], [SCALE], [SLACK], [FALL], [FLOOR]) were set on 39
  * simulated games, reviewed as the app reviews a game: the same engine at the same depths
@@ -57,7 +57,9 @@ import kotlin.math.min
  * at random scores 21 to 54, 39 on average, where the rule before this one gave 55 to 82. One
  * who picks among the engine's best few moves at a shallow depth, with a careless move now
  * and then, scores 57 to 76; one who gives a piece away once and plays well otherwise, 73 to
- * 90; the engine itself, 98 to 100.
+ * 90; the engine itself, 98 to 100. 稳健 on the same games averages 9 for the player moving at
+ * random, 40 for the one picking among the engine's best few, 61 for the one who gives a piece
+ * away once, and 97 for the engine.
  *
  * An endgame study is judged by its goal instead, the mate within the moves it gives
  * ([score]'s studyMoves), and not by the readings: every study is a forced mate, decided from
@@ -65,26 +67,37 @@ import kotlin.math.min
  * sacrifice on the way to it as a loss, would charge correct moves for their own misreadings.
  * Its moves score 100 up to the one that lost it (none, in a study solved: every move of it
  * kept the mate in time), which scores 0 and is its one 败着; the moves after it, in a study
- * already lost, are not scored. See [lostAt]. The player of a study is the one mating, so its
- * moves count in 攻杀, and in 防守 only out of check.
+ * already lost, are not scored. See [lostAt]. 稳健 and 技巧 are worked out from those moves as
+ * they are in a game; the move that lost the study counts for 技巧 as one where the engine's
+ * move was not found, whatever was played.
  *
- * The five axes, each the accuracies of the moves that belong to it put together:
- * - 开局, 中局, 残局 split the moves by the position each was played from. 残局 once the
- *   attacking force on the board, both sides together, is down to [ENDGAME_FORCE] (a chariot
- *   counts two, a horse or a cannon one; the start has sixteen), half of what the game began
- *   with; otherwise 开局 in the first [OPENING_ROUNDS] rounds of a game from the usual start,
- *   and 中局 after them. A game from a set position (an endgame study) has no opening.
- * - 防守: moves played from a worse position (the player's share under [WORSE], about 110
- *   centipawns down) or out of check.
- * - 攻杀: moves played from a better position (the share over [BETTER]): how well an
- *   advantage was kept and pressed home.
- * A move counts in one phase, and in 防守 or 攻杀 when it qualifies (both, out of check while
- * ahead). An axis no move counted in (no endgame was reached, the player was never behind)
- * takes the total as its score, so the card always draws five corners and never a line; how
- * many moves an axis has of its own is in [Card.moves], and the card draws a borrowed number
- * in a quieter colour. The total is not the mean of the axes: it puts together the accuracies of all the
- * scored moves, each move once, whichever axes it counted in, so an axis that one good move
- * counted in weighs no more than that move.
+ * The five axes, every one from the player's own scored moves:
+ * - 开局, 中局, 残局 split the moves by the position each was played from, and each is the
+ *   accuracies of its moves put together. 残局 once the attacking force on the board, both
+ *   sides together, is down to [ENDGAME_FORCE] (a chariot counts two, a horse or a cannon one;
+ *   the start has sixteen), half of what the game began with; otherwise 开局 in the first
+ *   [OPENING_ROUNDS] rounds of a game from the usual start, and 中局 after them. Not every game
+ *   has all three that way, so a phase left with no move takes a third of the scored moves, by
+ *   the order they were played in ([phases]): a game that ended before an endgame was reached
+ *   has its last third as its ending, one from a set position its first third as its opening,
+ *   and one with neither of those and no middlegame the third between them. A move still
+ *   counts in exactly one phase.
+ * - 稳健: the plain mean of the lowest quarter of the accuracies, the quarter rounded up to a
+ *   whole move ([steadiness]): how much the player's worst moves gave away. The accuracies are
+ *   the ones the total puts together, a confirmed mistake's or blunder's cap among them. One
+ *   move in four thrown away takes it to 0, however good the other three.
+ * - 技巧: how often the move played was the engine's first choice ([skill]), among the scored
+ *   moves played from a position that had more than one legal move and where the engine's move
+ *   is known. [SKILL_FULL] of them is full marks: on simulated games a stronger engine's own
+ *   moves are the review's first choice only 55 to 66 times in 100, so six in ten scores 100,
+ *   and so does more. Moves made at random are its first choice about 5 times in 100.
+ * An axis that still has no move of its own takes the total as its score, so the card always
+ * draws five corners and never a line: a phase not reached in a game with fewer than three
+ * scored moves, which is not split into thirds; 开局 and 中局 in a study, which keeps the phases
+ * its positions have; 技巧 when no position counted for it. How many moves an axis has of its
+ * own is in [Card.moves], and the card draws a borrowed number in a quieter colour. The total
+ * is not the mean of the axes: it puts together the accuracies of all the scored moves, each
+ * move once.
  *
  * 失误 and 败着 are the moves the deeper search confirmed ([Review.Verdict.MISTAKE] and
  * [Review.Verdict.BLUNDER]), the ones the review marks on its graph. A study, whose moves are
@@ -100,7 +113,7 @@ import kotlin.math.min
  * came from.
  */
 object ReviewScore {
-    enum class Axis { OPENING, MIDDLEGAME, ENDGAME, DEFENCE, ATTACK }
+    enum class Axis { OPENING, MIDDLEGAME, ENDGAME, STEADINESS, SKILL }
 
     /** Rounds of a game from the usual start that are its opening. */
     const val OPENING_ROUNDS = 10
@@ -108,11 +121,11 @@ object ReviewScore {
     /** Attacking force ([force]) at or under which a position is an endgame; the start has 16. */
     const val ENDGAME_FORCE = 8
 
-    /** A share under this before the move is a worse position (about 110 centipawns down). */
-    const val WORSE = 0.40
-
-    /** A share over this before the move is a better position. */
-    const val BETTER = 0.60
+    /**
+     * The share of the positions counted for 技巧 in which the engine's first choice was played
+     * that scores 100 ([skill]).
+     */
+    const val SKILL_FULL = 0.6
 
     /** A share this close to 0 or 1 is a decided game (about 1050 centipawns): no 好棋 there. */
     const val DECIDED = 0.02
@@ -153,11 +166,15 @@ object ReviewScore {
 
     data class Card(
         /**
-         * The score of each axis, in [Axis] order: of the moves that counted in it, or the
-         * [total] where none did ([moves] is 0 there); null only when no move was scored at all.
+         * The score of each axis, in [Axis] order: its own, or the [total] where it has no move
+         * of its own ([moves] is 0 there); null only when no move was scored at all.
          */
         val scores: List<Double?>,
-        /** How many of the player's moves each axis put together, in [Axis] order. */
+        /**
+         * How many of the player's moves each axis's own score is of, in [Axis] order: the moves
+         * of a phase; for 稳健 the lowest quarter of the scored moves it is the mean of, rounded
+         * up; for 技巧 the positions counted.
+         */
         val moves: List<Int>,
         /** All the scored moves put together ([combine]), each once; null when none was scored. */
         val total: Double?,
@@ -209,6 +226,26 @@ object ReviewScore {
         return (accuracies.average() + harmonic) / 2
     }
 
+    /**
+     * 稳健 of the moves with these [accuracies]: the plain mean of the lowest [quarter] of them;
+     * null when there are none. Accuracies of 100, 100, 100 and 0 give 0.
+     */
+    fun steadiness(accuracies: List<Double>): Double? {
+        if (accuracies.isEmpty()) return null
+        return accuracies.sorted().take(quarter(accuracies.size)).average()
+    }
+
+    /** A quarter of [scored] moves, rounded up to a whole move: one of four, two of five. */
+    fun quarter(scored: Int): Int = (scored + 3) / 4
+
+    /**
+     * 技巧 when the engine's first choice was played in [found] of the [counted] positions: 100
+     * for [SKILL_FULL] of them or more, and in proportion under that (three of five give 100,
+     * one of five 33.3); null when none was counted.
+     */
+    fun skill(found: Int, counted: Int): Double? =
+        if (counted == 0) null else min(100.0, 100.0 * found / counted / SKILL_FULL)
+
     /** Chariots count two, horses and cannons one, for both sides together. */
     fun force(position: Board): Int {
         val pieces = position.getAllPieces()
@@ -224,13 +261,37 @@ object ReviewScore {
     }
 
     /**
+     * The phase each scored move of a game counts in, from the phase of the position each was
+     * played from ([natural], by [phase], in the order played). With three scored moves or more,
+     * a phase that has none is given a third of them, in this order: 残局 the last third, when
+     * the game ended before an endgame was reached; then 开局 the first third, as in a game from
+     * a set position; then 中局 the third between them. Move k of n, from 0, is in the first
+     * third when 3k < n and in the last when 3k >= 2n. The phases of a game come in their order
+     * (no piece comes back, and the rounds go on), so every phase has a move then, and each
+     * move still counts in one. With fewer than three the phases are left as they are. A study
+     * is not put through this ([score]).
+     */
+    fun phases(natural: List<Axis>): List<Axis> {
+        val n = natural.size
+        if (n < 3) return natural
+        val phases = natural.toMutableList()
+        fun fill(phase: Axis, third: (Int) -> Boolean) {
+            if (phase !in phases) for (k in 0 until n) if (third(k)) phases[k] = phase
+        }
+        fill(Axis.ENDGAME) { k -> 3 * k >= 2 * n }
+        fill(Axis.OPENING) { k -> 3 * k < n }
+        fill(Axis.MIDDLEGAME) { k -> 3 * k >= n && 3 * k < 2 * n }
+        return phases
+    }
+
+    /**
      * The card for [player]'s moves in the game played from [start] by [moves]. [redScores] are
      * the review's readings of each position, one more than there are moves, from red's side
      * (GameController.Analysis.evals, a side that has been mated reading as mated in one); a null
      * leaves the moves into and out of that position unscored, outside a study (whose moves are
-     * not scored by them, see [lostAt]). [best] is the engine's move in
-     * each position, and [verdicts] the moves the deeper search confirmed, by the position each
-     * was played from. For an
+     * not scored by them, see [lostAt]). [best] is the engine's move in each position, null where
+     * it is not known (a position 技巧 does not count), and [verdicts] the moves the deeper search
+     * confirmed, by the position each was played from. For an
      * endgame study [studyMoves] is the number of moves it gives the player to mate in, and
      * [lost] says the game's result went against the player (its winner is not the player: they
      * checked or chased perpetually, or it was drawn by repetition), which neither the board nor
@@ -247,9 +308,13 @@ object ReviewScore {
         lost: Boolean = false
     ): Card {
         val usualStart = Fen.format(start) == Fen.format(Board.createInitialBoard())
-        // The accuracies of the scored moves: of all of them, each once, and of each axis's.
-        val all = mutableListOf<Double>()
-        val byAxis = Axis.values().map { mutableListOf<Double>() }
+        // The player's scored moves in the order played: the accuracy of each, and the phase of
+        // the position it was played from.
+        val accuracies = mutableListOf<Double>()
+        val natural = mutableListOf<Axis>()
+        // 技巧: the positions counted, and those the engine's move was played in.
+        var counted = 0
+        var found = 0
         var good = 0
         val lostAt = studyMoves?.let { lostAt(start, moves, redScores, player, it, lost) }
         val position = start.copy()
@@ -258,21 +323,25 @@ object ReviewScore {
             if (move.piece.color == player) {
                 val before = redScores.getOrNull(i)?.let { forSide(it, mover) }
                 val after = redScores.getOrNull(i + 1)?.let { forSide(it, mover.opposite()) }
-                val engines = best.getOrNull(i)?.let { it.from == move.from && it.to == move.to } == true &&
-                    !retakes(moves, i) && position.getAllLegalMoves().size > 1
-                fun count(accuracy: Double, defence: Boolean, attack: Boolean) {
-                    all += accuracy
-                    byAxis[phase(position, i / 2 + 1, usualStart).ordinal] += accuracy
-                    if (defence || position.isInCheck(mover)) byAxis[Axis.DEFENCE.ordinal] += accuracy
-                    if (attack) byAxis[Axis.ATTACK.ordinal] += accuracy
+                val known = best.getOrNull(i)
+                val engines = known != null && known.from == move.from && known.to == move.to
+                val choice = position.getAllLegalMoves().size > 1
+                val asked = engines && choice && !retakes(moves, i)
+                fun count(accuracy: Double, kept: Boolean = true) {
+                    accuracies += accuracy
+                    natural += phase(position, i / 2 + 1, usualStart)
+                    if (choice && known != null) {
+                        counted++
+                        if (engines && kept) found++
+                    }
                 }
                 if (studyMoves != null) {
-                    // Up to the move that lost it, if one did: that one scores nothing, the ones
-                    // before it in full. Its player is the one mating: 攻杀.
+                    // Up to the move that lost it, if one did: that one scores nothing, and did
+                    // not find the engine's move whatever it was; the ones before it in full.
                     if (lostAt == null || i <= lostAt) {
                         val slip = i == lostAt
-                        count(if (slip) 0.0 else 100.0, defence = false, attack = true)
-                        if (!slip && engines) good++
+                        count(if (slip) 0.0 else 100.0, kept = !slip)
+                        if (!slip && asked) good++
                     }
                 } else if (before != null && after != null) {
                     val held = Review.share(before)
@@ -283,22 +352,32 @@ object ReviewScore {
                         Review.Verdict.BLUNDER -> BLUNDER_CAP
                         else -> 100.0
                     }
-                    if (read != null) count(min(read, cap), defence = held < WORSE, attack = held > BETTER)
-                    if (engines && held > DECIDED && held < 1 - DECIDED && Review.cost(before, after) < GOOD_COST) good++
+                    if (read != null) count(min(read, cap))
+                    if (asked && held > DECIDED && held < 1 - DECIDED && Review.cost(before, after) < GOOD_COST) good++
                 }
             }
             position.makeMoveInPlace(move)
+        }
+        // A study keeps the phases its positions have.
+        val phases = if (studyMoves == null) phases(natural) else natural
+        // Each axis's own score, and how many moves it is of.
+        val own = Axis.values().map { axis ->
+            when (axis) {
+                Axis.STEADINESS -> steadiness(accuracies) to quarter(accuracies.size)
+                Axis.SKILL -> skill(found, counted) to counted
+                else -> accuracies.filterIndexed { k, _ -> phases[k] == axis }.let { combine(it) to it.size }
+            }
         }
         // A study is not judged by the share the deeper search judged its moves by.
         val judged = if (studyMoves == null) verdicts else listOfNotNull(lostAt).associateWith { Review.Verdict.BLUNDER }
         fun confirmed(verdict: Review.Verdict) = judged.count { (i, v) ->
             v == verdict && moves.getOrNull(i)?.piece?.color == player
         }
-        val total = combine(all)
+        val total = combine(accuracies)
         return Card(
             // An axis with no move of its own stands at the total: five corners, whatever was played.
-            scores = byAxis.map { combine(it) ?: total },
-            moves = byAxis.map { it.size },
+            scores = own.map { (score, _) -> score ?: total },
+            moves = own.map { (_, of) -> of },
             total = total,
             good = good,
             mistakes = confirmed(Review.Verdict.MISTAKE),

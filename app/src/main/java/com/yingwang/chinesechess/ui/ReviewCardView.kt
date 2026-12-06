@@ -34,7 +34,7 @@ import kotlin.math.sin
 /**
  * The review card (本局评测), as drawn in the approved second draft: the title in the Kai of the
  * pieces with a line under it (side, level, moves, result), the total in a ring at the top
- * right, a five-axis radar (开局 at the top, then clockwise 中局, 残局, 防守, 攻杀) over faint
+ * right, a five-axis radar (开局 at the top, then clockwise 中局, 残局, 稳健, 技巧) over faint
  * nested rings, and three counts at the bottom: good moves in jade, mistakes in amber and
  * blunders in ochre. An axis with no score shows "—" and is left out of the shape, which is
  * left open there rather than bridged across it (see [arrangeShape]).
@@ -56,7 +56,7 @@ class ReviewCardView @JvmOverloads constructor(
     private val title = context.getString(R.string.review_card_title)
     private val axisNames = listOf(
         R.string.review_axis_opening, R.string.review_axis_middlegame, R.string.review_axis_endgame,
-        R.string.review_axis_defence, R.string.review_axis_attack
+        R.string.review_axis_steadiness, R.string.review_axis_skill
     ).map { context.getString(it) }
     private val totalLabel = context.getString(R.string.review_card_total)
     private val noScore = context.getString(R.string.review_card_no_score)
@@ -423,8 +423,8 @@ class ReviewCardView @JvmOverloads constructor(
      * without one is left open, not bridged: a line from one neighbour to the other would
      * cross it well inside the radar, as if it had scored low. Each run of neighbouring axes
      * with scores is filled from the centre out and outlined along its outer edge alone; a
-     * score with no neighbour scored is a spoke from the centre to its dot (a study's 残局 and
-     * 攻杀, say). The fill is lit from the shape's own centre.
+     * score with no neighbour scored is a spoke from the centre to its dot. The fill is lit
+     * from the shape's own centre.
      */
     private fun arrangeShape() {
         area.reset()
