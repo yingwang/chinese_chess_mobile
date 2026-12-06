@@ -79,8 +79,10 @@ import kotlin.math.min
  * - 攻杀: moves played from a better position (the share over [BETTER]): how well an
  *   advantage was kept and pressed home.
  * A move counts in one phase, and in 防守 or 攻杀 when it qualifies (both, out of check while
- * ahead). An axis no move counted in has no score (the card shows "—", not a number made up
- * for it). The total is not the mean of the axes: it puts together the accuracies of all the
+ * ahead). An axis no move counted in (no endgame was reached, the player was never behind)
+ * takes the total as its score, so the card always draws five corners and never a line; how
+ * many moves an axis has of its own is in [Card.moves], and the card draws a borrowed number
+ * in a quieter colour. The total is not the mean of the axes: it puts together the accuracies of all the
  * scored moves, each move once, whichever axes it counted in, so an axis that one good move
  * counted in weighs no more than that move.
  *
@@ -150,7 +152,10 @@ object ReviewScore {
     const val SEEN_MATE = 3
 
     data class Card(
-        /** The score of each axis, in [Axis] order; null where none of the player's moves counted. */
+        /**
+         * The score of each axis, in [Axis] order: of the moves that counted in it, or the
+         * [total] where none did ([moves] is 0 there); null only when no move was scored at all.
+         */
         val scores: List<Double?>,
         /** How many of the player's moves each axis put together, in [Axis] order. */
         val moves: List<Int>,
@@ -289,10 +294,12 @@ object ReviewScore {
         fun confirmed(verdict: Review.Verdict) = judged.count { (i, v) ->
             v == verdict && moves.getOrNull(i)?.piece?.color == player
         }
+        val total = combine(all)
         return Card(
-            scores = byAxis.map { combine(it) },
+            // An axis with no move of its own stands at the total: five corners, whatever was played.
+            scores = byAxis.map { combine(it) ?: total },
             moves = byAxis.map { it.size },
-            total = combine(all),
+            total = total,
             good = good,
             mistakes = confirmed(Review.Verdict.MISTAKE),
             blunders = confirmed(Review.Verdict.BLUNDER),

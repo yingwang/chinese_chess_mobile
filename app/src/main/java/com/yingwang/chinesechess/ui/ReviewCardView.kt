@@ -189,6 +189,9 @@ class ReviewCardView @JvmOverloads constructor(
     private val numberBaselines = FloatArray(5)
     private val labelAlign = arrayOfNulls<Paint.Align>(5)
     private val numberTexts = Array(5) { DASH }
+
+    /** Axes whose number is the total's, no move having counted in them: drawn quieter. */
+    private val borrowed = BooleanArray(5)
     private val chipRects = List(3) { RectF() }
     private var chipBaseline = 0f
     private val chipTexts = Array(3) { listOf("") }
@@ -212,7 +215,10 @@ class ReviewCardView @JvmOverloads constructor(
         this.subtitle = subtitle
         val locale = resources.configuration.locales[0]
         totalText = card.total?.let { String.format(locale, "%.1f", it) } ?: DASH
-        for (k in 0 until 5) numberTexts[k] = card.scores[k]?.roundToInt()?.toString() ?: DASH
+        for (k in 0 until 5) {
+            numberTexts[k] = card.scores[k]?.roundToInt()?.toString() ?: DASH
+            borrowed[k] = card.scores[k] != null && card.moves[k] == 0
+        }
         chipCounts[0] = card.good.toString()
         chipCounts[1] = card.mistakes.toString()
         chipCounts[2] = card.blunders.toString()
@@ -533,7 +539,7 @@ class ReviewCardView @JvmOverloads constructor(
         for (k in 0 until 5) {
             namePaint.textAlign = labelAlign[k] ?: Paint.Align.CENTER
             numberPaint.textAlign = namePaint.textAlign
-            numberPaint.color = if (numberTexts[k] == DASH) nameColor else numberColor
+            numberPaint.color = if (numberTexts[k] == DASH || borrowed[k]) nameColor else numberColor
             canvas.drawText(axisNames[k], labelX[k], nameBaselines[k], namePaint)
             canvas.drawText(numberTexts[k], labelX[k], numberBaselines[k], numberPaint)
         }

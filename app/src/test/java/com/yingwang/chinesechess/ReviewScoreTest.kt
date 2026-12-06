@@ -122,14 +122,15 @@ class ReviewScoreTest {
     }
 
     @Test
-    fun aLevelGameOfTheEnginesMovesScoresFullMarksInTheOpeningAndNothingElse() {
+    fun aLevelGameOfTheEnginesMovesScoresFullMarksWithOnlyOpeningMoves() {
         val moves = shuffle(initial, 20)
         val card = score(initial, moves, level(21))
         assertEquals(10, card.movesIn(Axis.OPENING))
         assertEquals(100.0, card[Axis.OPENING]!!, 1e-9)
         // Level all along and never in check: no defence or attack to speak of, no later phase.
+        // Those axes have no move of their own and stand at the total.
         for (axis in listOf(Axis.MIDDLEGAME, Axis.ENDGAME, Axis.DEFENCE, Axis.ATTACK)) {
-            assertNull("$axis", card[axis])
+            assertEquals("$axis", 100.0, card[axis]!!, 1e-9)
             assertEquals("$axis", 0, card.movesIn(axis))
         }
         assertEquals(100.0, card.total!!, 1e-9)
@@ -153,8 +154,10 @@ class ReviewScoreTest {
         // 200 centipawns down is a worse position: that move is defence, and it held.
         assertEquals(1, card.movesIn(Axis.DEFENCE))
         assertEquals(100.0, card[Axis.DEFENCE]!!, 1e-9)
-        assertNull(card[Axis.ENDGAME])
-        assertNull(card[Axis.ATTACK])
+        assertEquals(0, card.movesIn(Axis.ENDGAME))
+        assertEquals(card.total!!, card[Axis.ENDGAME]!!, 1e-9)
+        assertEquals(0, card.movesIn(Axis.ATTACK))
+        assertEquals(card.total!!, card[Axis.ATTACK]!!, 1e-9)
         // The total is of the twelve moves, each once: eleven that gave nothing away, and the
         // slip. The mean of the axes would count the move that held twice, a whole axis of its
         // own among three, and the ten of the opening as one.
@@ -190,8 +193,10 @@ class ReviewScoreTest {
         val card = score(start, moves, level(7))
         assertEquals(3, card.movesIn(Axis.ENDGAME))
         assertEquals(100.0, card[Axis.ENDGAME]!!, 1e-9)
-        assertNull(card[Axis.OPENING])
-        assertNull(card[Axis.MIDDLEGAME])
+        assertEquals(0, card.movesIn(Axis.OPENING))
+        assertEquals(card.total!!, card[Axis.OPENING]!!, 1e-9)
+        assertEquals(0, card.movesIn(Axis.MIDDLEGAME))
+        assertEquals(card.total!!, card[Axis.MIDDLEGAME]!!, 1e-9)
     }
 
     @Test
@@ -401,7 +406,8 @@ class ReviewScoreTest {
         // 400 up both times: attack.
         assertEquals(2, black.movesIn(Axis.ATTACK))
         assertEquals(combine(100.0, letGo), black[Axis.ATTACK]!!, 1e-9)
-        assertNull(black[Axis.DEFENCE])
+        assertEquals(0, black.movesIn(Axis.DEFENCE))
+        assertEquals(black.total!!, black[Axis.DEFENCE]!!, 1e-9)
         assertEquals(34.4, black.total!!, 0.05)
 
         // The same game for red: its own moves, its own side.
@@ -409,7 +415,8 @@ class ReviewScoreTest {
         assertEquals(combine(accuracy(0, -400), 100.0), redCard[Axis.OPENING]!!, 1e-9)
         assertEquals(1, redCard.movesIn(Axis.DEFENCE))
         assertEquals(100.0, redCard[Axis.DEFENCE]!!, 1e-9)
-        assertNull(redCard[Axis.ATTACK])
+        assertEquals(0, redCard.movesIn(Axis.ATTACK))
+        assertEquals(redCard.total!!, redCard[Axis.ATTACK]!!, 1e-9)
         assertEquals(34.1, redCard.total!!, 0.05)
     }
 
@@ -503,8 +510,10 @@ class ReviewScoreTest {
         assertEquals(100.0, card[Axis.ENDGAME]!!, 1e-9)
         assertEquals(2, card.movesIn(Axis.ATTACK))
         assertEquals(100.0, card[Axis.ATTACK]!!, 1e-9)
-        assertNull(card[Axis.OPENING])
-        assertNull(card[Axis.DEFENCE])
+        assertEquals(0, card.movesIn(Axis.OPENING))
+        assertEquals(card.total!!, card[Axis.OPENING]!!, 1e-9)
+        assertEquals(0, card.movesIn(Axis.DEFENCE))
+        assertEquals(card.total!!, card[Axis.DEFENCE]!!, 1e-9)
         assertEquals(100.0, card.total!!, 1e-9)
         assertEquals(2, card.good)
         assertEquals(0, card.blunders)
@@ -579,7 +588,8 @@ class ReviewScoreTest {
         assertEquals(three, card[Axis.ENDGAME]!!, 1e-9)
         assertEquals(4, card.movesIn(Axis.ATTACK))
         assertEquals(three, card[Axis.ATTACK]!!, 1e-9)
-        assertNull(card[Axis.DEFENCE])
+        assertEquals(0, card.movesIn(Axis.DEFENCE))
+        assertEquals(card.total!!, card[Axis.DEFENCE]!!, 1e-9)
         assertEquals(three, card.total!!, 1e-9)
         assertEquals(1, card.blunders)
         assertEquals(0, card.mistakes)
@@ -647,6 +657,25 @@ class ReviewScoreTest {
         assertEquals(0, card.mistakes)
         assertEquals(1, card.blunders)
         assertEquals(2, card.good)
+    }
+
+    @Test
+    fun anAxisWithNoMoveOfItsOwnStandsAtTheTotal() {
+        // Twelve moves from the usual start: all opening, none in the other four axes.
+        val moves = shuffle(initial, 12)
+        // Red's first move gives away fifty centipawns; nothing else is given away.
+        val readings = List(13) { red(0) }.toMutableList().also { it[1] = red(-50) }
+        val card = score(initial, moves, readings)
+        assertEquals(6, card.movesIn(Axis.OPENING))
+        val total = combine(accuracy(0, -50), 100.0, 100.0, 100.0, 100.0, 100.0)
+        assertEquals(total, card.total!!, 1e-9)
+        assertEquals(total, card[Axis.OPENING]!!, 1e-9)
+        for (axis in listOf(Axis.MIDDLEGAME, Axis.ENDGAME, Axis.DEFENCE, Axis.ATTACK)) {
+            assertEquals(0, card.movesIn(axis))
+            assertEquals(total, card[axis]!!, 1e-9)
+        }
+        // Five corners, none of them missing.
+        assertTrue(card.scores.all { it != null })
     }
 
     @Test
