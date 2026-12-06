@@ -42,6 +42,11 @@
         <item name="buttonBarNeutralButtonStyle">@style/ChessDialogButton</item>
     </style>
 
+    <!-- The review card (ReviewCardView) is its own panel: no dialog ground behind it, only the dim. -->
+    <style name="ChessCardDialog" parent="ChessDialogTheme">
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+
     <style name="ChessDialogTitle" parent="TextAppearance.AppCompat.Title">
         <item name="android:textColor">@color/chess_dialog_title</item>
         <item name="android:textSize">20sp</item>

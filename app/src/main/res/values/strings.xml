@@ -85,6 +85,28 @@
     <string name="review_verifying">Checking possible mistakes… %1$d/%2$d</string>
     <string name="review_running">Looking over the game…</string>
     <string name="review_none">No clear mistakes in this game.</string>
+    <!-- The review card (ui/ReviewCardView, scored by ai/ReviewScore): its title is drawn in
+         Jade Chess Kai, which holds only the characters it is given; see JadeChessKai-NOTICE. -->
+    <string name="review_card_title">Game review</string>
+    <string name="review_axis_opening">Opening</string>
+    <string name="review_axis_middlegame">Middlegame</string>
+    <string name="review_axis_endgame">Endgame</string>
+    <string name="review_axis_defence">Defence</string>
+    <string name="review_axis_attack">Attack</string>
+    <string name="review_card_total">Total</string>
+    <string name="review_card_good">Good moves</string>
+    <string name="review_card_mistakes">Mistakes</string>
+    <string name="review_card_blunders">Blunders</string>
+    <!-- The card's subtitle: side · level · moves · result. -->
+    <string name="review_card_red">Red</string>
+    <string name="review_card_black">Black</string>
+    <string name="review_card_online">Online</string>
+    <plurals name="review_card_rounds">
+        <item quantity="one">%d move</item>
+        <item quantity="other">%d moves</item>
+    </plurals>
+    <string name="review_card_won">You won</string>
+    <string name="review_card_lost">You lost</string>
 
     <!-- Toasts and snackbars -->
     <string name="not_your_turn">Not your turn</string>

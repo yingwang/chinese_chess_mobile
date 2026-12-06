@@ -54,4 +54,28 @@
     <color name="board_move_dot">#6E32281E</color>
     <color name="board_capture_mark">#96D23232</color>
     <color name="board_selection">#1C8070</color>
+
+    <!-- The review card (ui/ReviewCardView), 月白青玉: moon-white paper lit from the top, a
+         jade radar, and its counts in jade, amber and ochre (no red on the card). -->
+    <color name="review_card_top">#FBF9F3</color>
+    <color name="review_card_bottom">#F1EDE3</color>
+    <color name="review_card_text">#24332E</color>
+    <color name="review_card_chip">#BFFFFFFF</color>
+    <color name="review_band_outer">#ECE7DA</color>
+    <color name="review_band_inner">#F3EFE5</color>
+    <color name="review_band_edge">#DCD5C5</color>
+    <color name="review_axis_line">#2E788278</color>
+    <color name="review_fill_centre">#3314746E</color>
+    <color name="review_fill_edge">#8C36D2B6</color>
+    <color name="review_stroke">#17806F</color>
+    <color name="review_dot">#FFFFFF</color>
+    <color name="review_dot_edge">#17806F</color>
+    <color name="review_name">#5B6862</color>
+    <color name="review_number">#12665F</color>
+    <color name="review_ring_track">#DDD7C9</color>
+    <color name="review_ring_start">#36D2B6</color>
+    <color name="review_ring_end">#14746E</color>
+    <color name="review_good">#14746E</color>
+    <color name="review_mistake">#B7832B</color>
+    <color name="review_blunder">#A0522D</color>
 </resources>

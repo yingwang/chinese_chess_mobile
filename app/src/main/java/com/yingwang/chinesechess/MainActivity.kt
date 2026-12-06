@@ -3,11 +3,13 @@ package com.yingwang.chinesechess
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.app.Dialog
 import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
@@ -17,8 +19,10 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListAdapter
 import android.widget.ScrollView
@@ -43,7 +47,9 @@ import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.yingwang.chinesechess.GameController.AIDifficulty
 import com.yingwang.chinesechess.GameController.GameMode
+import com.yingwang.chinesechess.ai.PikafishEngine
 import com.yingwang.chinesechess.ai.Review
+import com.yingwang.chinesechess.ai.ReviewScore
 import com.yingwang.chinesechess.audio.GameAudioManager
 import com.yingwang.chinesechess.model.Piece
 import com.yingwang.chinesechess.model.PieceColor
@@ -53,6 +59,7 @@ import com.yingwang.chinesechess.online.OnlineStore
 import com.yingwang.chinesechess.ui.BoardView
 import com.yingwang.chinesechess.ui.EvalBarView
 import com.yingwang.chinesechess.ui.EvalGraphView
+import com.yingwang.chinesechess.ui.ReviewCardView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -118,6 +125,10 @@ class MainActivity : AppCompatActivity() {
     private var reviewedMoves: List<com.yingwang.chinesechess.model.Move>? = null
     private var reviewRunning = false
     private var reviewProgress: String? = null
+    /** The review card on screen (showReviewCard), opened again after a change of theme. */
+    private var reviewCardDialog: Dialog? = null
+    /** The card was asked for (Review → its entry) before the review it needs was done. */
+    private var reviewCardWanted = false
 
     private lateinit var moveHistoryText: TextView
     private lateinit var moveStrip: View
@@ -299,6 +310,8 @@ class MainActivity : AppCompatActivity() {
             hintButton.isEnabled = false
             statusText.setText(R.string.ai_thinking)
         }
+        // The card is drawn in the palette it was opened with; open it again in the new one.
+        if (reviewCardDialog?.isShowing == true) showReviewCard()
     }
 
     private fun showThemeDialog() {
@@ -978,7 +991,8 @@ class MainActivity : AppCompatActivity() {
      * Reviews the game on the board: replay it with the graph of how it went under the board,
      * opening at the player's costliest move with the better one drawn. The analysis takes a
      * while, so the replay opens at once, the panel counts the positions searched and fills in
-     * when it is ready.
+     * when it is ready. For a finished game (or when it was asked for) the review card comes up
+     * over it then.
      */
     private fun startReview() {
         if (onlineGameLive()) {
@@ -1011,6 +1025,7 @@ class MainActivity : AppCompatActivity() {
                     reviewRunning = false
                     reviewProgress = null
                     if (analysis == null) {
+                        reviewCardWanted = false
                         Snackbar.make(boardView, R.string.analysis_unavailable, Snackbar.LENGTH_LONG).show()
                         updateReplayBar()
                         return@runOnUiThread
@@ -1026,6 +1041,10 @@ class MainActivity : AppCompatActivity() {
                         gameController.getReplayIndex()
                     )
                     if (gameController.isInReplayMode() && currentReview() != null) openReviewAt(analysis) else updateReplayBar()
+                    if (reviewCardWanted || gameController.isGameOver()) {
+                        reviewCardWanted = false
+                        showReviewCard()
+                    }
                 }
             }
         )
@@ -1036,7 +1055,96 @@ class MainActivity : AppCompatActivity() {
         if (reviewRunning) gameController.cancelAnalysis()
         reviewRunning = false
         reviewProgress = null
+        reviewCardWanted = false
         cancelDeepLook()
+    }
+
+    /**
+     * Review → 本局评测: the card for the game on the board, at once when it has been reviewed,
+     * otherwise when the review started here (or the one already running) is done.
+     */
+    private fun openReviewCard() {
+        if (onlineGameLive()) {
+            toast(R.string.online_after_game)
+            return
+        }
+        if (gameController.getMoveHistory().isEmpty()) {
+            toast(R.string.replay_none)
+            return
+        }
+        if (currentReview() != null) {
+            showReviewCard()
+            return
+        }
+        reviewCardWanted = true
+        if (!reviewRunning) startReview()
+    }
+
+    /**
+     * The review card (ReviewCardView) for the reviewed game on the board, scored for the one
+     * human side ([humanSide]): none for two players at one phone or two AIs, where no side is
+     * the player's. A card of its own over the dimmed screen; a tap or Back closes it.
+     */
+    private fun showReviewCard() {
+        val analysis = currentReview() ?: return
+        val player = humanSide() ?: return
+        val moves = gameController.getMoveHistory()
+        val card = ReviewScore.score(
+            gameController.getInitialBoard(), moves,
+            analysis.evals.map { e -> e?.let { PikafishEngine.Score(cp = it.cpRed, mate = it.mateRed) } },
+            analysis.best, analysis.verdicts, player
+        )
+        val view = ReviewCardView(this).apply { show(card, reviewCardSubtitle(player, moves.size)) }
+        reviewCardDialog?.dismiss()
+        val dialog = Dialog(this, R.style.ChessCardDialog)
+        val margin = (16 * resources.displayMetrics.density).toInt()
+        val frame = FrameLayout(this).apply {
+            setPadding(margin, margin, margin, margin)
+            addView(view, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+            ))
+            setOnClickListener { dialog.dismiss() }
+        }
+        view.setOnClickListener { dialog.dismiss() }
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(frame)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.setOnDismissListener { if (reviewCardDialog === dialog) reviewCardDialog = null }
+        reviewCardDialog = dialog
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+    }
+
+    /** The card's line under its title: the player's side, the opponent, the moves, the result. */
+    private fun reviewCardSubtitle(player: PieceColor, plies: Int): String {
+        val side = getString(if (player == PieceColor.RED) R.string.review_card_red else R.string.review_card_black)
+        val opponent = when {
+            gameController.isEndgameMode() -> getString(R.string.mode_endgame)
+            gameController.getGameMode() == GameMode.ONLINE -> getString(R.string.review_card_online)
+            else -> difficultyShortName()
+        }
+        val rounds = (plies + 1) / 2
+        val length = resources.getQuantityString(R.plurals.review_card_rounds, rounds, rounds)
+        fun outcome(winner: PieceColor?) = getString(
+            when (winner) {
+                null -> R.string.draw_short
+                player -> R.string.review_card_won
+                else -> R.string.review_card_lost
+            }
+        )
+        // Online, the room's result (a resignation leaves none on the board); here, the game's.
+        val roomResult = onlineResult.takeIf { onlineSession != null }
+        val result = gameController.result()
+        val ending = when {
+            roomResult != null -> outcome(roomResult.winner)
+            result != null -> outcome(result.winner)
+            gameController.isGameOver() && gameController.isEndgameMode() -> getString(R.string.endgame_failed_title)
+            else -> getString(R.string.result_unfinished)
+        }
+        return listOf(side, opponent, length, ending).joinToString(" · ")
     }
 
     /** Moves the replay to the next marked move after the one on the board, or the one before. */
@@ -1583,6 +1691,8 @@ class MainActivity : AppCompatActivity() {
         val actions = mutableListOf<Pair<Int, () -> Unit>>()
         if (!onlineGameLive()) {
             actions += R.string.analysis_title to { startReview() }
+            // The card scores the one human side: not offered for two players or two AIs.
+            if (humanSide() != null) actions += R.string.review_card_title to { openReviewCard() }
             actions += R.string.replay_title to { toggleReplay() }
         }
         actions += R.string.export to { exportMoveHistory() }
@@ -2380,6 +2490,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         // The room stays; the next start goes back to it (OnlineStore).
         onlineSession?.let { it.listener = null; it.stop() }
+        reviewCardDialog?.dismiss()
         stopThinkingAnimation()
         gameController.destroy()
         audioManager.release()

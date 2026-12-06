@@ -85,6 +85,27 @@
     <string name="review_verifying">正在复核疑似失误… %1$d/%2$d</string>
     <string name="review_running">正在分析这一局…</string>
     <string name="review_none">这一局没有明显的失误。</string>
+    <!-- The review card (ui/ReviewCardView, scored by ai/ReviewScore): its title is drawn in
+         Jade Chess Kai, which holds only the characters it is given; see JadeChessKai-NOTICE. -->
+    <string name="review_card_title">本局评测</string>
+    <string name="review_axis_opening">开局</string>
+    <string name="review_axis_middlegame">中局</string>
+    <string name="review_axis_endgame">残局</string>
+    <string name="review_axis_defence">防守</string>
+    <string name="review_axis_attack">攻杀</string>
+    <string name="review_card_total">总分</string>
+    <string name="review_card_good">好棋</string>
+    <string name="review_card_mistakes">失误</string>
+    <string name="review_card_blunders">败着</string>
+    <!-- The card's subtitle: side · level · moves · result. -->
+    <string name="review_card_red">执红</string>
+    <string name="review_card_black">执黑</string>
+    <string name="review_card_online">联机</string>
+    <plurals name="review_card_rounds">
+        <item quantity="other">%d 回合</item>
+    </plurals>
+    <string name="review_card_won">你赢了</string>
+    <string name="review_card_lost">你输了</string>
 
     <!-- Toasts and snackbars -->
     <string name="not_your_turn">不是你的回合</string>

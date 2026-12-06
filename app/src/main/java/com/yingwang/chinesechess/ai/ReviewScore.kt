@@ -1,0 +1,170 @@
+package com.yingwang.chinesechess.ai
+
+import com.yingwang.chinesechess.model.Board
+import com.yingwang.chinesechess.model.Fen
+import com.yingwang.chinesechess.model.Move
+import com.yingwang.chinesechess.model.PieceColor
+import com.yingwang.chinesechess.model.PieceType
+import kotlin.math.max
+import kotlin.math.pow
+
+/**
+ * The numbers on the review card (本局评测): five scores from 0 to 100 for how the player
+ * played, their total, and how many good moves, mistakes and blunders they made.
+ *
+ * Only the player's own moves are scored, each by what it cost them ([Review.cost]): the share
+ * of the game they held before it less the share they held after it. A move that seems to gain
+ * counts as costing nothing; it is the search seeing more in the next position, not a move
+ * better than the engine's best. A move is not scored when the game was decided before it (the
+ * player's share under [DECIDED] or over 1 - [DECIDED], about ten pawns either way) and is
+ * still decided the same way after it: on the share curve nothing played there costs anything,
+ * so in a long lost game such moves would pull every score up to 100. A move that throws a won
+ * game away is scored as usual. Mates sit at the ends of the same curve, so a mate missed or
+ * walked into costs at most the whole game, never more, and a mate in 3 played as a mate in 5
+ * costs nothing.
+ *
+ * The five axes, each the average cost of the moves that belong to it, put through [curve]:
+ * - 开局, 中局, 残局 split the moves by the position each was played from. 残局 once the
+ *   attacking force on the board, both sides together, is down to [ENDGAME_FORCE] (a chariot
+ *   counts two, a horse or a cannon one; the start has sixteen), half of what the game began
+ *   with; otherwise 开局 in the first [OPENING_ROUNDS] rounds of a game from the usual start,
+ *   and 中局 after them. A game from a set position (an endgame study) has no opening.
+ * - 防守: moves played from a worse position (the player's share under [WORSE], about a pawn
+ *   down) or out of check.
+ * - 攻杀: moves played from a better position (the share over [BETTER]): how well an
+ *   advantage was kept and pressed home.
+ * A move counts in one phase, and in 防守 or 攻杀 when it qualifies (both, out of check while
+ * ahead). An axis no move counted in has no score (the card shows "—", not a number made up
+ * for it), and is left out of the total, which is the plain mean of the axes that have one:
+ * the ring is the average of the numbers around the radar.
+ *
+ * 失误 and 败着 are the moves the deeper search confirmed ([Review.Verdict.MISTAKE] and
+ * [Review.Verdict.BLUNDER]), the ones the review marks on its graph. A 好棋 is the engine's own
+ * move played in a position that asked something: not decided, with more than one legal move,
+ * not taking back on the square where a piece was just taken, and costing under [GOOD_COST]
+ * (the engine's move should cost nothing; more means the two searches disagree about it).
+ */
+object ReviewScore {
+    enum class Axis { OPENING, MIDDLEGAME, ENDGAME, DEFENCE, ATTACK }
+
+    /** Rounds of a game from the usual start that are its opening. */
+    const val OPENING_ROUNDS = 10
+
+    /** Attacking force ([force]) at or under which a position is an endgame; the start has 16. */
+    const val ENDGAME_FORCE = 8
+
+    /** A share under this before the move is a worse position (about 110 centipawns down). */
+    const val WORSE = 0.40
+
+    /** A share over this before the move is a better position. */
+    const val BETTER = 0.60
+
+    /** A share this close to 0 or 1 is a decided game (about 1050 centipawns). */
+    const val DECIDED = 0.02
+
+    /** The most a move may cost and still be a good move. */
+    const val GOOD_COST = 0.02
+
+    /** Average cost per move that halves a score: a mistake's worth ([Review.MISTAKE]). */
+    const val HALF_COST = Review.MISTAKE
+
+    data class Card(
+        /** The score of each axis, in [Axis] order; null where none of the player's moves counted. */
+        val scores: List<Double?>,
+        /** How many of the player's moves each axis averaged, in [Axis] order. */
+        val moves: List<Int>,
+        /** The mean of the scores there are; null when there is none. */
+        val total: Double?,
+        val good: Int,
+        val mistakes: Int,
+        val blunders: Int
+    ) {
+        operator fun get(axis: Axis): Double? = scores[axis.ordinal]
+        fun movesIn(axis: Axis): Int = moves[axis.ordinal]
+    }
+
+    /**
+     * 100 for an average cost of nothing, halved for every [HALF_COST] of the game lost per move
+     * on average: 0.02 gives 87, 0.05 gives 71, 0.10 gives 50, 0.25 gives 18.
+     */
+    fun curve(averageCost: Double): Double = 100.0 * 0.5.pow(averageCost / HALF_COST)
+
+    /** Chariots count two, horses and cannons one, for both sides together. */
+    fun force(position: Board): Int {
+        val pieces = position.getAllPieces()
+        return 2 * pieces.count { it.type == PieceType.CHARIOT } +
+            pieces.count { it.type == PieceType.HORSE || it.type == PieceType.CANNON }
+    }
+
+    /** The phase of a move played in [round] from [position], in a game from the usual start or not. */
+    fun phase(position: Board, round: Int, usualStart: Boolean): Axis = when {
+        force(position) <= ENDGAME_FORCE -> Axis.ENDGAME
+        usualStart && round <= OPENING_ROUNDS -> Axis.OPENING
+        else -> Axis.MIDDLEGAME
+    }
+
+    /**
+     * The card for [player]'s moves in the game played from [start] by [moves]. [redScores] are
+     * the review's readings of each position, one more than there are moves, from red's side
+     * (GameController.Analysis.evals, a side that has been mated reading as mated in one); a null
+     * leaves the moves into and out of that position unscored. [best] is the engine's move in
+     * each position, and [verdicts] the moves the deeper search confirmed, by the position each
+     * was played from.
+     */
+    fun score(
+        start: Board,
+        moves: List<Move>,
+        redScores: List<PikafishEngine.Score?>,
+        best: List<Move?>,
+        verdicts: Map<Int, Review.Verdict>,
+        player: PieceColor
+    ): Card {
+        val usualStart = Fen.format(start) == Fen.format(Board.createInitialBoard())
+        val costs = Axis.values().map { mutableListOf<Double>() }
+        var good = 0
+        val position = start.copy()
+        for ((i, move) in moves.withIndex()) {
+            val mover = position.currentPlayer
+            val before = redScores.getOrNull(i)?.let { forSide(it, mover) }
+            val after = redScores.getOrNull(i + 1)?.let { forSide(it, mover.opposite()) }
+            if (move.piece.color == player && before != null && after != null) {
+                val held = Review.share(before)
+                val kept = 1.0 - Review.share(after)
+                val cost = max(0.0, Review.cost(before, after))
+                val decided = (held <= DECIDED && kept <= DECIDED) || (held >= 1 - DECIDED && kept >= 1 - DECIDED)
+                if (!decided) {
+                    costs[phase(position, i / 2 + 1, usualStart).ordinal] += cost
+                    if (held < WORSE || position.isInCheck(mover)) costs[Axis.DEFENCE.ordinal] += cost
+                    if (held > BETTER) costs[Axis.ATTACK.ordinal] += cost
+                }
+                val engine = best.getOrNull(i)
+                if (engine != null && engine.from == move.from && engine.to == move.to &&
+                    held > DECIDED && held < 1 - DECIDED && cost < GOOD_COST &&
+                    !retakes(moves, i) && position.getAllLegalMoves().size > 1
+                ) good++
+            }
+            position.makeMoveInPlace(move)
+        }
+        val scores = costs.map { if (it.isEmpty()) null else curve(it.average()) }
+        fun confirmed(verdict: Review.Verdict) =
+            verdicts.count { (i, v) -> v == verdict && moves.getOrNull(i)?.piece?.color == player }
+        return Card(
+            scores = scores,
+            moves = costs.map { it.size },
+            total = scores.filterNotNull().takeIf { it.isNotEmpty() }?.average(),
+            good = good,
+            mistakes = confirmed(Review.Verdict.MISTAKE),
+            blunders = confirmed(Review.Verdict.BLUNDER)
+        )
+    }
+
+    /** A red-side reading as [side] sees it. */
+    private fun forSide(red: PikafishEngine.Score, side: PieceColor): PikafishEngine.Score =
+        if (side == PieceColor.RED) red else PikafishEngine.Score(cp = red.cp?.let { -it }, mate = red.mate?.let { -it })
+
+    /** Move [i] takes on the square where the move before it took a piece: the obvious reply. */
+    private fun retakes(moves: List<Move>, i: Int): Boolean {
+        val previous = moves.getOrNull(i - 1) ?: return false
+        return moves[i].capturedPiece != null && previous.capturedPiece != null && previous.to == moves[i].to
+    }
+}

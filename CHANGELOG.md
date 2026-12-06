@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.3] - 2026-12-06
+
+### Added
+- 本局评测, the review card. It comes up when the review of a finished game is done, and from Review at any time (the review is run first if there is none yet). It scores the player's own moves: a total in a ring, and five scores from 0 to 100 on a radar, for the opening (the first ten rounds from the usual start), the middlegame, the endgame (once half the chariots, horses and cannons are gone, a chariot counting two), defence (moves from a worse position or out of check) and attack (moves from a better position). Each score is the average share of the game the player's moves cost them, on a curve that halves for every tenth of the game lost per move; moves made in a game already decided are not scored, an axis no move counted in shows a dash instead of a number, and the total is the mean of the axes that have one. Under the radar are the good moves (the engine's own move in a position that asked something), and the mistakes and blunders the deeper search confirmed. Against the AI, in an endgame study and online the player's side is scored; a game between two players at one phone, or two AIs, has no card. Drawn in code in the day and night palettes (`ai/ReviewScore.kt`, `ui/ReviewCardView.kt`)
+- Jade Chess Kai carries the four characters of the card's title, 本局评测, taken from the same LXGW WenKai 1.522; the glyphs it had are unchanged
+
 ## [2.6.2] - 2026-12-06
 
 ### Changed

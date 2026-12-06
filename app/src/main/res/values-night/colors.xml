@@ -54,4 +54,28 @@
     <color name="board_move_dot">#E6E8E2D8</color>
     <color name="board_capture_mark">#F0FF7A6A</color>
     <color name="board_selection">#E8B34A</color>
+
+    <!-- The review card, 墨玉夜山: ink jade lit from the top, a glowing jade radar, and its
+         counts in jade, amber and ochre lightened for the dark (no red on the card). -->
+    <color name="review_card_top">#2A3035</color>
+    <color name="review_card_bottom">#1D2124</color>
+    <color name="review_card_text">#E7E9E6</color>
+    <color name="review_card_chip">#0FFFFFFF</color>
+    <color name="review_band_outer">#2B3136</color>
+    <color name="review_band_inner">#262B2F</color>
+    <color name="review_band_edge">#3A4147</color>
+    <color name="review_axis_line">#12FFFFFF</color>
+    <color name="review_fill_centre">#1A14746E</color>
+    <color name="review_fill_edge">#8C4FD1B4</color>
+    <color name="review_stroke">#5ED8BC</color>
+    <color name="review_dot">#1D2124</color>
+    <color name="review_dot_edge">#7FE3CD</color>
+    <color name="review_name">#AEB6B1</color>
+    <color name="review_number">#8BE6D1</color>
+    <color name="review_ring_track">#343A40</color>
+    <color name="review_ring_start">#7FE3CD</color>
+    <color name="review_ring_end">#2BA58C</color>
+    <color name="review_good">#7FE3CD</color>
+    <color name="review_mistake">#E0B062</color>
+    <color name="review_blunder">#D98B62</color>
 </resources>
