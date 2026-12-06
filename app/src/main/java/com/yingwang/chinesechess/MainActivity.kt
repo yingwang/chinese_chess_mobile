@@ -299,7 +299,7 @@ class MainActivity : AppCompatActivity() {
         evalBar.setEvaluation(evaluation?.cpRed, evaluation?.mateRed)
         currentReview()?.let { analysis ->
             reviewGraph.setData(analysis.evals.map { it?.let { value -> value.cpRed to value.mateRed } },
-                reviewMarks(analysis), analysis.mistake?.index, gameController.getReplayIndex())
+                reviewMarks(analysis), reviewFocus(analysis), gameController.getReplayIndex())
         }
         updateGameModeDisplay()
         updateReplayBar()
@@ -991,9 +991,10 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Reviews the game on the board: replay it with the graph of how it went under the board,
-     * opening at the player's costliest move with the better one drawn. The analysis takes a
-     * while, so the replay opens at once, the panel counts the positions searched and fills in
-     * when it is ready. For a finished game (or when it was asked for) the review card comes up
+     * opening at the player's costliest move (in a study, the one that lost it; [reviewFocus])
+     * with the better one drawn. The analysis takes a while, so the replay opens at once, the
+     * panel counts the positions searched and fills in when it is ready. For a finished game
+     * (or when it was asked for) the review card comes up
      * over it then.
      */
     private fun startReview() {
@@ -1045,7 +1046,7 @@ class MainActivity : AppCompatActivity() {
                     reviewGraph.setData(
                         analysis.evals.map { e -> e?.let { it.cpRed to it.mateRed } },
                         reviewMarks(analysis),
-                        analysis.mistake?.index,
+                        reviewFocus(analysis),
                         gameController.getReplayIndex()
                     )
                     if (gameController.isInReplayMode() && currentReview() != null) openReviewAt(analysis) else updateReplayBar()
@@ -1110,16 +1111,11 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         val analysis = currentReview() ?: return
         val player = humanSide() ?: return
-        val moves = gameController.getMoveHistory()
-        val card = ReviewScore.score(
-            gameController.getInitialBoard(), moves,
-            analysis.evals.map { e -> e?.let { PikafishEngine.Score(cp = it.cpRed, mate = it.mateRed) } },
-            analysis.best, analysis.verdicts, player,
-            hinted = gameController.hintedMoves(),
-            studyMoves = gameController.getEndgame()?.mateIn
-        )
+        val card = reviewCard(analysis, player)
         if (gameController.isGameOver()) reviewCardShownAtEnd = analysis
-        val view = ReviewCardView(this).apply { show(card, reviewCardSubtitle(player, moves.size)) }
+        val view = ReviewCardView(this).apply {
+            show(card, reviewCardSubtitle(player, gameController.getMoveHistory().size))
+        }
         reviewCardDialog?.dismiss()
         val dialog = Dialog(this, R.style.ChessCardDialog)
         val margin = (16 * resources.displayMetrics.density).toInt()
@@ -1130,9 +1126,11 @@ class MainActivity : AppCompatActivity() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         // The margin round the card is inside what scrolls: a ScrollView keeps every touch in
-        // it to itself, and taps on padding of its own would close nothing.
+        // it to itself, and taps on padding of its own would close nothing. The card's shadow
+        // falls on that margin, so it is drawn there rather than cut off at the card's edge.
         val margins = closer(FrameLayout(this)).apply {
             setPadding(margin, margin, margin, margin)
+            clipToPadding = false
             addView(view, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL
             ))
@@ -1160,6 +1158,21 @@ class MainActivity : AppCompatActivity() {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
     }
+
+    /**
+     * The card's numbers ([ReviewScore]) for the game on the board, which [analysis] is of
+     * (currentReview), scored for [player].
+     */
+    private fun reviewCard(analysis: GameController.Analysis, player: PieceColor): ReviewScore.Card =
+        ReviewScore.score(
+            gameController.getInitialBoard(), gameController.getMoveHistory(),
+            analysis.evals.map { e -> e?.let { PikafishEngine.Score(cp = it.cpRed, mate = it.mateRed) } },
+            analysis.best, analysis.verdicts, player,
+            hinted = gameController.hintedMoves(),
+            studyMoves = gameController.getEndgame()?.mateIn,
+            // A study lost by 长将 has moves on the board and moves to play: only its result says so.
+            lost = gameController.result()?.let { it.winner != player } == true
+        )
 
     /** The card's line under its title: the player's side, the opponent, the moves, the result. */
     private fun reviewCardSubtitle(player: PieceColor, plies: Int): String {
@@ -1204,7 +1217,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openReviewAt(analysis: GameController.Analysis) {
-        analysis.mistake?.let { gameController.replayGoTo(it.index) }
+        reviewFocus(analysis)?.let { gameController.replayGoTo(it) }
         updateReplayBar()
     }
 
@@ -1218,14 +1231,43 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * The moves to mark on the graph: those the deeper search confirmed as mistakes or blunders.
+     * The moves to mark on the graph: the review's mistakes and blunders ([reviewVerdicts]).
      * Keyed by the position each was played from, the one whose line under the board explains
      * that move and whose arrow shows the better one.
      */
     private fun reviewMarks(analysis: GameController.Analysis): Map<Int, EvalGraphView.Mark> =
-        analysis.verdicts.mapValues { (_, verdict) ->
+        reviewVerdicts(analysis).mapValues { (_, verdict) ->
             if (verdict == Review.Verdict.BLUNDER) EvalGraphView.Mark.BLUNDER else EvalGraphView.Mark.MISTAKE
         }
+
+    /**
+     * The moves the review names mistakes and blunders, by the position each was played from:
+     * in a game, those the deeper search confirmed. A study is judged by its mate, as its card
+     * judges it ([studyVerdicts]), so the panel and the graph say what the card says.
+     */
+    private fun reviewVerdicts(analysis: GameController.Analysis): Map<Int, Review.Verdict> =
+        studyVerdicts(analysis) ?: analysis.verdicts
+
+    /**
+     * In a study, the card's verdicts (ReviewScore.Card.judged): the move that lost it as its one
+     * blunder, and none in a study solved, whatever the deeper search made of a sacrifice on the
+     * way to the mate. Null in a game, or with no side the player's.
+     */
+    private fun studyVerdicts(analysis: GameController.Analysis): Map<Int, Review.Verdict>? {
+        if (gameController.getEndgame() == null) return null
+        val player = humanSide() ?: return null
+        return reviewCard(analysis, player).judged
+    }
+
+    /**
+     * The move the review opens at and bands on the graph, the arrow from it showing the better
+     * one: the player's costliest confirmed mistake in a game (Analysis.mistake), the move that
+     * lost a study in one, and none in a study solved.
+     */
+    private fun reviewFocus(analysis: GameController.Analysis): Int? {
+        val study = studyVerdicts(analysis) ?: return analysis.mistake?.index
+        return study.keys.firstOrNull()
+    }
 
     // A longer look at the position the player stops on: its move replaces the shallow one.
     private val deepLooks = mutableMapOf<Int, com.yingwang.chinesechess.model.Move>()
@@ -1316,8 +1358,9 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * The line for the position after [index] moves: the move played from it, named a mistake or
-     * blunder only when the deeper search confirmed it, the engine's move when that was
-     * different, and how the position went.
+     * blunder only when the review names it so ([reviewVerdicts]: the deeper search confirmed it,
+     * or in a study it lost the study), the engine's move when that was different, and how the
+     * position went.
      */
     private fun reviewLine(analysis: GameController.Analysis, index: Int): String {
         val moves = gameController.getMoveHistory()
@@ -1327,7 +1370,7 @@ class MainActivity : AppCompatActivity() {
                 if (gameController.isGameOver()) R.string.review_end else R.string.review_now,
                 analysis.evals.getOrNull(index)?.let { evalSummary(it) } ?: ""
             )
-            return if (analysis.mistake == null && humanSide() != null) end + "\n" + getString(R.string.review_none) else end
+            return if (reviewFocus(analysis) == null && humanSide() != null) end + "\n" + getString(R.string.review_none) else end
         }
         val before = gameController.getInitialBoard().copy()
         for (i in 0 until index) before.makeMoveInPlace(moves[i])
@@ -1336,7 +1379,7 @@ class MainActivity : AppCompatActivity() {
         val deep = index in deepLooks
         val engineMove = if (deep) deepLooks[index] else analysis.best.getOrNull(index)
         val agrees = engineMove != null && engineMove.from == move.from && engineMove.to == move.to
-        val tag = when (analysis.verdicts[index]) {
+        val tag = when (reviewVerdicts(analysis)[index]) {
             Review.Verdict.BLUNDER -> getString(R.string.review_tag_blunder)
             Review.Verdict.MISTAKE -> getString(R.string.review_tag_mistake)
             else -> null

@@ -57,8 +57,9 @@ class ReviewScoreTest {
         verdicts: Map<Int, Review.Verdict> = emptyMap(),
         player: PieceColor = PieceColor.RED,
         hinted: Set<Int> = emptySet(),
-        studyMoves: Int? = null
-    ) = ReviewScore.score(start, moves, readings, best, verdicts, player, hinted, studyMoves)
+        studyMoves: Int? = null,
+        lost: Boolean = false
+    ) = ReviewScore.score(start, moves, readings, best, verdicts, player, hinted, studyMoves, lost)
 
     private fun drop(from: PikafishEngine.Score, to: PikafishEngine.Score) = Review.share(from) - Review.share(to)
 
@@ -237,6 +238,9 @@ class ReviewScoreTest {
         val blackCard = score(initial, moves, level(7), verdicts = verdicts, player = PieceColor.BLACK)
         assertEquals(0, blackCard.mistakes)
         assertEquals(1, blackCard.blunders)
+        // In a game the review marks the deeper search's verdicts as they came.
+        assertEquals(verdicts, redCard.judged)
+        assertEquals(verdicts, blackCard.judged)
     }
 
     @Test
@@ -424,6 +428,8 @@ class ReviewScoreTest {
         assertEquals(0, card.mistakes)
         assertEquals(0, card.blunders)
         assertEquals(2, card.good)
+        // Nor does the review mark either move: it says what the card says.
+        assertTrue(card.judged.isEmpty())
     }
 
     @Test
@@ -437,6 +443,52 @@ class ReviewScoreTest {
         assertEquals(1, card.good)
         assertEquals(0, card.mistakes)
         assertEquals(1, card.blunders)
+        assertEquals(mapOf(2 to Review.Verdict.BLUNDER), card.judged)
+    }
+
+    @Test
+    fun aStudyLostToAPerpetualCheckIsLostOnTheLastOwnMove() {
+        // Red's chariot checks the king from one file and the next, and the king steps between
+        // them, until the position comes round a third time: 长将, and red has lost.
+        val start = Fen.parse("4k4/9/9/9/9/5R3/9/9/9/3K5 w")
+        val checks = Position(5, 5) to Position(5, 4)
+        val back = Position(5, 4) to Position(5, 5)
+        val aside = Position(0, 4) to Position(0, 5)
+        val home = Position(0, 5) to Position(0, 4)
+        val moves = play(start, checks, aside, back, home, checks, aside, back, home)
+        val hashes = mutableListOf(start.getPositionHash())
+        val end = start.copy()
+        for (move in moves) {
+            end.makeMoveInPlace(move)
+            hashes.add(end.getPositionHash())
+        }
+        val result = GameController.resultOf(end, hashes, start, moves)
+        assertEquals(GameController.GameResult.PerpetualCheck(PieceColor.BLACK), result)
+        assertTrue(end.getAllLegalMoves().isNotEmpty())
+
+        // A mate in three read all along, with eight moves to play it in: no reading has the mate
+        // gone and the moves have not run out, so only the result says the study was lost.
+        val readings = List(9) { redMate(3) }
+        val unaware = score(start, moves, readings, studyMoves = 8)
+        assertEquals(0, unaware.blunders)
+        assertEquals(100.0, unaware.total!!, 1e-9)
+
+        val card = score(start, moves, readings, studyMoves = 8, lost = result!!.winner != PieceColor.RED)
+        assertEquals(4, card.movesIn(Axis.ENDGAME))
+        assertEquals(ReviewScore.curve(Review.BLUNDER / 4), card[Axis.ENDGAME]!!, 1e-9)
+        assertEquals(4, card.movesIn(Axis.ATTACK))
+        assertEquals(ReviewScore.curve(Review.BLUNDER / 4), card[Axis.ATTACK]!!, 1e-9)
+        assertNull(card[Axis.DEFENCE])
+        assertEquals(1, card.blunders)
+        assertEquals(0, card.mistakes)
+        assertEquals(3, card.good)
+        assertEquals(mapOf(6 to Review.Verdict.BLUNDER), card.judged)
+        // The last check came from a hint: the one before it was the player's own last move.
+        val helped = score(start, moves, readings, hinted = setOf(6), studyMoves = 8, lost = true)
+        assertEquals(mapOf(4 to Review.Verdict.BLUNDER), helped.judged)
+        assertEquals(1, helped.blunders)
+        // A game is not judged by its study's goal: there the result changes nothing.
+        assertEquals(score(start, moves, readings), score(start, moves, readings, lost = true))
     }
 
     @Test

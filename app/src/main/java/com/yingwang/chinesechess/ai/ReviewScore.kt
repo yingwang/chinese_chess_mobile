@@ -56,7 +56,8 @@ import kotlin.math.pow
  *
  * 失误 and 败着 are the moves the deeper search confirmed ([Review.Verdict.MISTAKE] and
  * [Review.Verdict.BLUNDER]), the ones the review marks on its graph. A study, whose moves are
- * not judged by the share, has one at most: the move that lost it, a 败着. A 好棋 is the
+ * not judged by the share, has one at most: the move that lost it, a 败着, and the review marks
+ * that one alone ([Card.judged]). A 好棋 is the
  * engine's own move played in a position that asked something: not decided (in a study, before
  * the move that lost it), with more than one legal move, and not taking back on the square
  * where a piece was just taken; outside a study it must also cost under [GOOD_COST] (the
@@ -111,7 +112,14 @@ object ReviewScore {
         val total: Double?,
         val good: Int,
         val mistakes: Int,
-        val blunders: Int
+        val blunders: Int,
+        /**
+         * The moves judged mistakes and blunders, by the position each was played from, for the
+         * review to mark the moves the card counts: in a game the deeper search's verdicts as
+         * they came; in a study the move that lost it, a blunder, and none in a study solved.
+         * [mistakes] and [blunders] count the player's own among them, the hinted ones aside.
+         */
+        val judged: Map<Int, Review.Verdict>
     ) {
         operator fun get(axis: Axis): Double? = scores[axis.ordinal]
         fun movesIn(axis: Axis): Int = moves[axis.ordinal]
@@ -146,7 +154,10 @@ object ReviewScore {
      * not scored by them, see [lostAt]). [best] is the engine's move in
      * each position, and [verdicts] the moves the deeper search confirmed, by the position each
      * was played from. [hinted] are the moves, by the same index, played as a hint said. For an
-     * endgame study [studyMoves] is the number of moves it gives the player to mate in.
+     * endgame study [studyMoves] is the number of moves it gives the player to mate in, and
+     * [lost] says the game's result went against the player (its winner is not the player: they
+     * checked or chased perpetually, or it was drawn by repetition), which neither the board nor
+     * the moves left to play would show. Only a study uses it.
      */
     fun score(
         start: Board,
@@ -156,7 +167,8 @@ object ReviewScore {
         verdicts: Map<Int, Review.Verdict>,
         player: PieceColor,
         hinted: Set<Int> = emptySet(),
-        studyMoves: Int? = null
+        studyMoves: Int? = null,
+        lost: Boolean = false
     ): Card {
         val usualStart = Fen.format(start) == Fen.format(Board.createInitialBoard())
         // Per axis, what the moves cost that may be misread either way, and what those the
@@ -164,7 +176,7 @@ object ReviewScore {
         val read = Axis.values().map { mutableListOf<Double>() }
         val firm = Axis.values().map { mutableListOf<Double>() }
         var good = 0
-        val lostAt = studyMoves?.let { lostAt(start, moves, redScores, player, hinted, it) }
+        val lostAt = studyMoves?.let { lostAt(start, moves, redScores, player, hinted, it, lost) }
         val position = start.copy()
         for ((i, move) in moves.withIndex()) {
             val mover = position.currentPlayer
@@ -216,7 +228,8 @@ object ReviewScore {
             total = scores.filterNotNull().takeIf { it.isNotEmpty() }?.average(),
             good = good,
             mistakes = confirmed(Review.Verdict.MISTAKE),
-            blunders = confirmed(Review.Verdict.BLUNDER)
+            blunders = confirmed(Review.Verdict.BLUNDER),
+            judged = judged
         )
     }
 
@@ -228,8 +241,10 @@ object ReviewScore {
      * A move lost the study when the mate in the moves left was known to be there before it
      * (as it is at the start, and again wherever a reading shows it) and the reading after it
      * has the mate gone ([gone]). A move played as a hint said is the engine's and is passed
-     * over. A study lost with no such move found (its moves ran out, or the player was mated)
-     * was lost on the player's own last move: the mate was still not there when it was played.
+     * over. A study lost with no such move found (its moves ran out, the player was mated, or
+     * its result went against them, [lost]: a perpetual check loses with the mate perhaps still
+     * on the board) was lost on the player's own last move: the mate was still not there when
+     * it was played.
      */
     private fun lostAt(
         start: Board,
@@ -237,7 +252,8 @@ object ReviewScore {
         redScores: List<PikafishEngine.Score?>,
         player: PieceColor,
         hinted: Set<Int>,
-        studyMoves: Int
+        studyMoves: Int,
+        lost: Boolean
     ): Int? {
         val end = start.copy().also { board -> moves.forEach { board.makeMoveInPlace(it) } }
         val over = end.getAllLegalMoves().isEmpty()
@@ -256,8 +272,8 @@ object ReviewScore {
             if (inTime && i !in hinted && after != null && gone(after, left)) return i
             inTime = after?.mate?.let { it < 0 && -it <= left - 1 } == true
         }
-        val lost = over || played >= studyMoves
-        return if (lost) moves.indices.lastOrNull { moves[it].piece.color == player && it !in hinted } else null
+        val failed = lost || over || played >= studyMoves
+        return if (failed) moves.indices.lastOrNull { moves[it].piece.color == player && it !in hinted } else null
     }
 
     /**
