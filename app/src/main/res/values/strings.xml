@@ -91,7 +91,7 @@
     <string name="review_axis_opening">Opening</string>
     <string name="review_axis_middlegame">Middlegame</string>
     <string name="review_axis_endgame">Endgame</string>
-    <string name="review_axis_steadiness">Steadiness</string>
+    <string name="review_axis_speed">Speed</string>
     <string name="review_axis_skill">Technique</string>
     <string name="review_card_total">Total</string>
     <!-- Read out by TalkBack for an axis with no score, which the card shows as a dash. -->

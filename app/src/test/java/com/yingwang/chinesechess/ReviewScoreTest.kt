@@ -63,8 +63,9 @@ class ReviewScoreTest {
         verdicts: Map<Int, Review.Verdict> = emptyMap(),
         player: PieceColor = PieceColor.RED,
         studyMoves: Int? = null,
-        lost: Boolean = false
-    ) = ReviewScore.score(start, moves, readings, best, verdicts, player, studyMoves, lost)
+        lost: Boolean = false,
+        playerMillis: Long? = null
+    ) = ReviewScore.score(start, moves, readings, best, verdicts, player, studyMoves, lost, playerMillis)
 
     /** The share of the game that going from one reading to the other costs red, as a good move is judged. */
     private fun drop(from: PikafishEngine.Score, to: PikafishEngine.Score) = Review.share(from) - Review.share(to)
@@ -141,8 +142,9 @@ class ReviewScoreTest {
         // Ten moves, all in the first ten rounds with every piece on the board: the last three
         // stand as the ending and the three before them as the middlegame.
         assertEquals(listOf(4, 3, 3), phases.map { card.movesIn(it) })
-        // 稳健 is of the lowest three of the ten, 技巧 of all ten positions: no axis is borrowed.
-        assertEquals(3, card.movesIn(Axis.STEADINESS))
+        // 技巧 is of all ten positions. No time is given here, so 速度 has no score of its own and
+        // stands at the total, as it does in every test that gives none.
+        assertEquals(0, card.movesIn(Axis.SPEED))
         assertEquals(10, card.movesIn(Axis.SKILL))
         for (axis in Axis.values()) assertEquals("$axis", 100.0, card[axis]!!, 1e-9)
         assertEquals(100.0, card.total!!, 1e-9)
@@ -171,7 +173,8 @@ class ReviewScoreTest {
         val moves = shuffle(initial, 24)
         // Red's move in round 11 gives 200 centipawns away; round 12 is played from there.
         val readings = List(25) { i -> red(if (i <= 20) 0 else -200) }
-        val card = score(initial, moves, readings)
+        // Red took nine minutes over its twelve moves.
+        val card = score(initial, moves, readings, playerMillis = 540_000L)
         val slip = accuracy(0, -200)
         assertTrue("slip $slip", slip < 2.0)
         // Twelve moves, ten in the opening rounds and two after them, none in an endgame. The last
@@ -182,21 +185,23 @@ class ReviewScoreTest {
         assertEquals(100.0, card[Axis.MIDDLEGAME]!!, 1e-9)
         assertEquals(combine(100.0, 100.0, slip, 100.0), card[Axis.ENDGAME]!!, 1e-9)
         assertEquals(53.03, card[Axis.ENDGAME]!!, 0.005)
-        // 稳健: the lowest three of the twelve, the slip and two that gave nothing away.
-        assertEquals(3, card.movesIn(Axis.STEADINESS))
-        assertEquals((slip + 100.0 + 100.0) / 3, card[Axis.STEADINESS]!!, 1e-9)
-        assertEquals(67.04, card[Axis.STEADINESS]!!, 0.005)
+        // 速度: twelve moves at 45 seconds each.
+        assertEquals(12, card.movesIn(Axis.SPEED))
+        assertEquals(50.0, card[Axis.SPEED]!!, 1e-9)
         // 技巧: every move was the engine's.
         assertEquals(12, card.movesIn(Axis.SKILL))
         assertEquals(100.0, card[Axis.SKILL]!!, 1e-9)
         // The total is of the twelve moves, each once: eleven that gave nothing away, and the
-        // slip. The mean of the axes would count the slip in 残局 and again in 稳健, and the four
-        // moves of each phase as one.
+        // slip. The mean of the axes would count the four moves of each phase as one, and the
+        // time, which the total does not ask about.
         assertEquals(combine(*DoubleArray(11) { 100.0 }, slip), card.total!!, 1e-9)
         assertEquals(74.45, card.total!!, 0.005)
         val axes = card.scores.map { it!! }.average()
-        assertEquals(84.01, axes, 0.01)
+        assertEquals(80.61, axes, 0.01)
         assertTrue("axes $axes, total ${card.total}", axes - card.total!! > 3.0)
+        // The same total whatever the time was, and with none known.
+        assertEquals(card.total!!, score(initial, moves, readings, playerMillis = 60_000L).total!!, 0.0)
+        assertEquals(card.total!!, score(initial, moves, readings).total!!, 0.0)
         // Every move but the one that gave the 200 away was the engine's, and asked something.
         assertEquals(11, card.good)
     }
@@ -291,7 +296,8 @@ class ReviewScoreTest {
         assertEquals(90.52, four[Axis.OPENING]!!, 0.005)
         assertEquals(accuracy(0, -30), four[Axis.MIDDLEGAME]!!, 1e-9)
         assertEquals(accuracy(0, -50), four[Axis.ENDGAME]!!, 1e-9)
-        assertTrue(four.moves.all { it > 0 })
+        // No phase is left to take the total, nor 技巧; 速度 is, no time being given here.
+        assertEquals(listOf(2, 1, 1, 0, 4), four.moves)
 
         // Rounds 8 to 13, the only ones with readings: three moves in the opening and three in
         // the middlegame, none in an endgame. Cut in three by the order played: two, two and two.
@@ -324,37 +330,102 @@ class ReviewScoreTest {
     }
 
     @Test
-    fun steadinessIsTheMeanOfTheLowestQuarterOfTheAccuracies() {
-        fun steadiness(vararg accuracies: Double) = ReviewScore.steadiness(accuracies.toList())!!
-        assertNull(ReviewScore.steadiness(emptyList()))
-        // A quarter, rounded up to a whole move.
-        assertEquals(listOf(0, 1, 1, 1, 1, 2, 2, 2, 2, 3), (0..9).map { ReviewScore.quarter(it) })
-        // The lowest one of four, wherever it was played: the mean of the four would say 75.
-        assertEquals(0.0, steadiness(100.0, 100.0, 100.0, 0.0), 0.0)
-        assertEquals(0.0, steadiness(0.0, 100.0, 100.0, 100.0), 0.0)
-        assertEquals(100.0, steadiness(100.0, 100.0, 100.0, 100.0), 0.0)
-        // The lowest two of five, and of eight. A plain mean: put together as a phase's moves
-        // are, 30 and 50 would come to 38.75.
-        assertEquals(30.0, steadiness(90.0, 20.0, 100.0, 40.0, 100.0), 1e-9)
-        assertEquals(40.0, steadiness(100.0, 30.0, 100.0, 90.0, 50.0, 100.0, 80.0, 100.0), 1e-9)
-        assertEquals(38.75, combine(30.0, 50.0), 1e-9)
+    fun speedHalvesForEveryFortyFiveSecondsAMoveTookOnAverage() {
+        fun speed(millis: Long, moves: Int) = ReviewScore.speed(millis, moves)!!
+        // No time known, or no move made.
+        assertNull(ReviewScore.speed(0, 10))
+        assertNull(ReviewScore.speed(-5000, 10))
+        assertNull(ReviewScore.speed(60000, 0))
+        assertNull(ReviewScore.speed(60000, -1))
+        // Ten moves in fifty seconds: five seconds a move.
+        assertEquals(92.59, speed(50_000, 10), 0.005)
+        // 45 seconds a move is half marks, and 90 half of that.
+        assertEquals(50.0, speed(45_000, 1), 0.0)
+        assertEquals(50.0, speed(450_000, 10), 0.0)
+        assertEquals(25.0, speed(90_000, 1), 1e-9)
+        assertEquals(25.0, speed(1_800_000, 20), 1e-9)
+        assertEquals(45.0, ReviewScore.SPEED_HALF, 0.0)
+        // 10 seconds a move, 20, 30 and a minute.
+        assertEquals(85.7, speed(10_000, 1), 0.05)
+        assertEquals(73.5, speed(20_000, 1), 0.05)
+        assertEquals(63.0, speed(30_000, 1), 0.05)
+        assertEquals(39.7, speed(60_000, 1), 0.05)
+        // It is the average that counts: forty moves in 800 seconds are 20 seconds a move too.
+        assertEquals(speed(20_000, 1), speed(800_000, 40), 1e-9)
+        // No pace is full marks, and ten minutes a move leaves next to nothing.
+        assertTrue(speed(1, 1) < 100.0 && speed(1, 1) > 99.99)
+        assertTrue(speed(600_000, 1) > 0.0 && speed(600_000, 1) < 0.01)
+    }
 
-        // On the card. Four moves, the last walking into a mate from a level game.
-        val four = score(initial, shuffle(initial, 8), level(7) + listOf(redMate(-2), redMate(-2)))
-        assertEquals(4, scored(four))
-        assertEquals(1, four.movesIn(Axis.STEADINESS))
-        assertEquals(0.0, four[Axis.STEADINESS]!!, 1e-6)
-        assertEquals(52.88, four.total!!, 0.005)
-        // Eight moves, three of them giving away 15, 50 and 30 centipawns: the lowest two.
-        val eight = score(initial, shuffle(initial, 16), levelBut(0, 15, 0, 50, 0, 30, 0, 0))
-        assertEquals(8, scored(eight))
-        assertEquals(2, eight.movesIn(Axis.STEADINESS))
-        assertEquals((accuracy(0, -50) + accuracy(0, -30)) / 2, eight[Axis.STEADINESS]!!, 1e-9)
-        assertEquals(42.26, eight[Axis.STEADINESS]!!, 0.005)
-        // One move scored: 稳健 is that move.
-        val one = score(initial, shuffle(initial, 2), levelBut(30))
-        assertEquals(1, one.movesIn(Axis.STEADINESS))
-        assertEquals(accuracy(0, -30), one[Axis.STEADINESS]!!, 1e-9)
+    @Test
+    fun theCardsSpeedIsOfAllThePlayersMovesAndChangesNothingElse() {
+        // Five rounds from the usual start. Red's moves of rounds 2 and 4 have no reading after
+        // them and are not scored; its move of round 3 gives 30 centipawns away.
+        val moves = shuffle(initial, 10)
+        val readings = List(11) { i ->
+            when (i) {
+                3, 7 -> null
+                5 -> red(-30)
+                else -> red(0)
+            }
+        }
+        // No time known: 速度 has no score of its own, and takes the total.
+        val plain = score(initial, moves, readings)
+        assertEquals(3, scored(plain))
+        assertEquals(combine(100.0, accuracy(0, -30), 100.0), plain.total!!, 1e-9)
+        assertEquals(81.09, plain.total!!, 0.005)
+        assertEquals(0, plain.movesIn(Axis.SPEED))
+        assertEquals(plain.total!!, plain[Axis.SPEED]!!, 0.0)
+
+        // A hundred seconds on red's clock: 20 seconds a move over all five of its moves, the
+        // two that were not scored among them. Over the three scored it would be 33 seconds a
+        // move, and 59.8.
+        val timed = score(initial, moves, readings, playerMillis = 100_000L)
+        assertEquals(5, timed.movesIn(Axis.SPEED))
+        assertEquals(ReviewScore.speed(100_000L, 5)!!, timed[Axis.SPEED]!!, 0.0)
+        assertEquals(73.49, timed[Axis.SPEED]!!, 0.005)
+        // The total is the one it was, and so is everything else on the card.
+        assertEquals(plain.total!!, timed.total!!, 0.0)
+        assertEquals(81.09, timed.total!!, 0.005)
+        for (axis in Axis.values().filter { it != Axis.SPEED }) {
+            assertEquals("$axis", plain[axis]!!, timed[axis]!!, 0.0)
+            assertEquals("$axis", plain.movesIn(axis), timed.movesIn(axis))
+        }
+        assertEquals(plain.good, timed.good)
+        assertEquals(plain.judged, timed.judged)
+        // Slower, and only 速度 is lower: 90 seconds a move.
+        val slow = score(initial, moves, readings, playerMillis = 450_000L)
+        assertEquals(25.0, slow[Axis.SPEED]!!, 1e-9)
+        assertEquals(plain.total!!, slow.total!!, 0.0)
+        // A clock at nothing is no time known.
+        val unclocked = score(initial, moves, readings, playerMillis = 0L)
+        assertEquals(0, unclocked.movesIn(Axis.SPEED))
+        assertEquals(plain.total!!, unclocked[Axis.SPEED]!!, 0.0)
+        assertEquals(plain, unclocked)
+
+        // Playing black counts black's moves: four of the nine here, in three minutes, are 45
+        // seconds a move. Red's five in the same time are 36 seconds a move.
+        val nine = shuffle(initial, 9)
+        val black = score(initial, nine, level(10), player = PieceColor.BLACK, playerMillis = 180_000L)
+        assertEquals(4, black.movesIn(Axis.SPEED))
+        assertEquals(50.0, black[Axis.SPEED]!!, 1e-9)
+        assertEquals(100.0, black.total!!, 1e-9)
+        val redOfIt = score(initial, nine, level(10), playerMillis = 180_000L)
+        assertEquals(5, redOfIt.movesIn(Axis.SPEED))
+        assertEquals(57.4, redOfIt[Axis.SPEED]!!, 0.05)
+        assertEquals(100.0, redOfIt.total!!, 1e-9)
+
+        // A game in which no move was scored (won before and after every one of them) has no
+        // total, and nothing for the other axes to take: 速度 alone has a score.
+        val won = score(initial, moves, List(11) { red(2000) }, playerMillis = 100_000L)
+        assertNull(won.total)
+        assertEquals(listOf(0, 0, 0, 5, 0), won.moves)
+        assertEquals(73.49, won[Axis.SPEED]!!, 0.005)
+        for (axis in Axis.values().filter { it != Axis.SPEED }) assertNull("$axis", won[axis])
+        // Time on the clock with no move made is no speed.
+        val unmoved = score(initial, emptyList(), listOf(red(0)), best = listOf(null), playerMillis = 5_000L)
+        assertTrue(unmoved.scores.all { it == null })
+        assertEquals(0, unmoved.movesIn(Axis.SPEED))
     }
 
     @Test
@@ -417,8 +488,6 @@ class ReviewScoreTest {
         val card = score(start, moves, listOf(red(0), red(-30)))
         assertEquals(1, card.movesIn(Axis.ENDGAME))
         assertEquals(accuracy(0, -30), card.total!!, 1e-9)
-        assertEquals(1, card.movesIn(Axis.STEADINESS))
-        assertEquals(accuracy(0, -30), card[Axis.STEADINESS]!!, 1e-9)
         // Counted, it would make 技巧 100. It is not, and 技巧 stands at the total.
         assertEquals(0, card.movesIn(Axis.SKILL))
         assertEquals(card.total!!, card[Axis.SKILL]!!, 1e-9)
@@ -455,10 +524,7 @@ class ReviewScoreTest {
         assertEquals(2, thrown.movesIn(Axis.OPENING))
         assertEquals(combine(away, 100.0), thrown[Axis.OPENING]!!, 1e-9)
         assertEquals(34.1, thrown[Axis.OPENING]!!, 0.05)
-        // 稳健 is the lower of the two, and 技巧 of the two positions: the move not scored is
-        // not counted there either.
-        assertEquals(1, thrown.movesIn(Axis.STEADINESS))
-        assertEquals(away, thrown[Axis.STEADINESS]!!, 1e-9)
+        // 技巧 is of the two positions: the move not scored is not counted there either.
         assertEquals(2, thrown.movesIn(Axis.SKILL))
         assertEquals(combine(away, 100.0), thrown.total!!, 1e-9)
 
@@ -466,7 +532,6 @@ class ReviewScoreTest {
         val sunk = score(initial, moves, listOf(red(-1500), red(-1500), red(-1500), red(-2500), red(-2500), red(-2500), red(-2500)))
         assertEquals(14.2, accuracy(-1500, -2500), 0.05)
         assertEquals(2, sunk.movesIn(Axis.OPENING))
-        assertEquals(accuracy(-1500, -2500), sunk[Axis.STEADINESS]!!, 1e-9)
         assertEquals(combine(100.0, accuracy(-1500, -2500)), sunk.total!!, 1e-9)
     }
 
@@ -481,9 +546,6 @@ class ReviewScoreTest {
         // One move at 0: halfway between its mean and the harmonic mean's floor.
         assertEquals(ReviewScore.FLOOR / 2, opening, 1e-6)
         assertEquals(opening, walkedIn.total!!, 1e-9)
-        // 稳健 is a plain mean, of that one move: nothing.
-        assertEquals(1, walkedIn.movesIn(Axis.STEADINESS))
-        assertEquals(0.0, walkedIn[Axis.STEADINESS]!!, 1e-6)
 
         // From a position 500 centipawns down, which is bad and no more: walking into the mate
         // costs everything there too. The first move held and the last was played mated.
@@ -492,7 +554,6 @@ class ReviewScoreTest {
         )
         assertTrue(accuracy(-500, -29800) < 1e-3)
         assertEquals(2, fromBehind.movesIn(Axis.OPENING))
-        assertEquals(accuracy(-500, -29800), fromBehind[Axis.STEADINESS]!!, 1e-9)
         assertEquals(combine(100.0, accuracy(-500, -29800)), fromBehind.total!!, 1e-9)
         assertEquals(34.1, fromBehind.total!!, 0.05)
         // From a dead lost one it costs nothing more, and nothing is scored.
@@ -513,7 +574,6 @@ class ReviewScoreTest {
         val black = score(initial, moves.take(3), listOf(red(0), redMate(-3), red(0), red(0)), player = PieceColor.BLACK)
         assertEquals(1, scored(black))
         assertEquals(combine(accuracy(ReviewScore.WON, 0)), black[Axis.OPENING]!!, 1e-9)
-        assertEquals(accuracy(ReviewScore.WON, 0), black[Axis.STEADINESS]!!, 1e-9)
         assertEquals(5.0, black.total!!, 0.005)
     }
 
@@ -547,8 +607,6 @@ class ReviewScoreTest {
         assertEquals(50.0, card[Axis.OPENING]!!, 1e-9)
         assertEquals(20.0, card[Axis.MIDDLEGAME]!!, 1e-9)
         assertEquals(100.0, card[Axis.ENDGAME]!!, 1e-9)
-        // 稳健 is of the same accuracies, the caps among them: the lowest of the three.
-        assertEquals(20.0, card[Axis.STEADINESS]!!, 1e-9)
         // A mean of 56.7, a harmonic mean of 3 / (1/50 + 1/20 + 1/100) = 37.5.
         assertEquals(combine(50.0, 20.0, 100.0), card.total!!, 1e-9)
         assertEquals(47.08, card.total!!, 0.005)
@@ -600,16 +658,13 @@ class ReviewScoreTest {
         assertEquals(1.2, letGo, 0.05)
         assertEquals(2, black.movesIn(Axis.OPENING))
         assertEquals(combine(100.0, letGo), black[Axis.OPENING]!!, 1e-9)
-        // 稳健 is the lower of black's two moves, and 技巧 of black's two positions.
-        assertEquals(1, black.movesIn(Axis.STEADINESS))
-        assertEquals(letGo, black[Axis.STEADINESS]!!, 1e-9)
+        // 技巧 is of black's two positions.
         assertEquals(2, black.movesIn(Axis.SKILL))
         assertEquals(34.4, black.total!!, 0.05)
 
         // The same game for red: its own moves, its own side.
         val redCard = score(initial, moves, readings)
         assertEquals(combine(accuracy(0, -400), 100.0), redCard[Axis.OPENING]!!, 1e-9)
-        assertEquals(accuracy(0, -400), redCard[Axis.STEADINESS]!!, 1e-9)
         assertEquals(34.1, redCard.total!!, 0.05)
     }
 
@@ -699,12 +754,14 @@ class ReviewScoreTest {
         // Read as a game, every move is played in a won game and nothing is scored.
         assertNull(score(study, moves, readings).total)
 
-        val card = score(study, moves, readings, studyMoves = 2)
+        // Red took ten seconds over its two moves.
+        val card = score(study, moves, readings, studyMoves = 2, playerMillis = 10_000L)
         assertEquals(2, card.movesIn(Axis.ENDGAME))
         assertEquals(100.0, card[Axis.ENDGAME]!!, 1e-9)
-        // 稳健 is the lower of its two moves, 技巧 of both positions: each move was the engine's.
-        assertEquals(1, card.movesIn(Axis.STEADINESS))
-        assertEquals(100.0, card[Axis.STEADINESS]!!, 1e-9)
+        // 速度 is of the time and the two moves, as in a game: five seconds a move.
+        assertEquals(2, card.movesIn(Axis.SPEED))
+        assertEquals(92.59, card[Axis.SPEED]!!, 0.005)
+        // 技巧 is of both positions: each move was the engine's.
         assertEquals(2, card.movesIn(Axis.SKILL))
         assertEquals(100.0, card[Axis.SKILL]!!, 1e-9)
         // A study has no opening and no middlegame: those stand at the total.
@@ -743,9 +800,6 @@ class ReviewScoreTest {
         assertEquals(2, card.movesIn(Axis.ENDGAME))
         assertEquals(combine(100.0, 0.0), card[Axis.ENDGAME]!!, 1e-9)
         assertEquals(34.09, card[Axis.ENDGAME]!!, 0.005)
-        // 稳健 is the lower of the two, the move that lost it.
-        assertEquals(1, card.movesIn(Axis.STEADINESS))
-        assertEquals(0.0, card[Axis.STEADINESS]!!, 0.0)
         // 技巧: the engine's move was found in one of the two positions. The move that lost the
         // study did not find it, though the engine's move given here is the move played.
         assertEquals(2, card.movesIn(Axis.SKILL))
@@ -795,9 +849,6 @@ class ReviewScoreTest {
             assertEquals("$axis", 0, card.movesIn(axis))
             assertEquals("$axis", three, card[axis]!!, 1e-9)
         }
-        // 稳健: the lowest one of 100, 100, 100 and 0.
-        assertEquals(1, card.movesIn(Axis.STEADINESS))
-        assertEquals(0.0, card[Axis.STEADINESS]!!, 0.0)
         // 技巧: the engine's move found in three positions of four, which is over six in ten.
         assertEquals(4, card.movesIn(Axis.SKILL))
         assertEquals(100.0, card[Axis.SKILL]!!, 1e-9)
@@ -821,8 +872,7 @@ class ReviewScoreTest {
         assertEquals(1, card.movesIn(Axis.ENDGAME))
         assertEquals(combine(0.0), card[Axis.ENDGAME]!!, 1e-9)
         assertEquals(5.0, card.total!!, 1e-9)
-        // 稳健 is that move, and 技巧 the one position, the engine's move not found in it.
-        assertEquals(0.0, card[Axis.STEADINESS]!!, 0.0)
+        // 技巧 is of the one position, the engine's move not found in it.
         assertEquals(1, card.movesIn(Axis.SKILL))
         assertEquals(0.0, card[Axis.SKILL]!!, 0.0)
         assertEquals(0, card.mistakes)
@@ -864,7 +914,8 @@ class ReviewScoreTest {
         // go, a mate gone, not one out of sight. The moves after it are in a study already lost.
         val moves = shuffle(ending, 12)
         val readings = listOf(redMate(6), red(-200), redMate(5), red(300), redMate(4)) + List(8) { red(300) }
-        val card = score(ending, moves, readings, studyMoves = 6)
+        // Red took four and a half minutes over its six moves.
+        val card = score(ending, moves, readings, studyMoves = 6, playerMillis = 270_000L)
         val lost = combine(100.0, 100.0, 0.0)
         assertEquals(45.8, lost, 0.05)
         assertEquals(3, card.movesIn(Axis.ENDGAME))
@@ -874,8 +925,10 @@ class ReviewScoreTest {
         assertEquals(0, card.movesIn(Axis.MIDDLEGAME))
         assertEquals(lost, card[Axis.OPENING]!!, 1e-9)
         assertEquals(lost, card[Axis.MIDDLEGAME]!!, 1e-9)
-        assertEquals(1, card.movesIn(Axis.STEADINESS))
-        assertEquals(0.0, card[Axis.STEADINESS]!!, 0.0)
+        // 速度 is of all six moves red made, the three after the study was lost among them: 45
+        // seconds a move.
+        assertEquals(6, card.movesIn(Axis.SPEED))
+        assertEquals(50.0, card[Axis.SPEED]!!, 1e-9)
         // The engine's move found in two positions of three.
         assertEquals(3, card.movesIn(Axis.SKILL))
         assertEquals(100.0, card[Axis.SKILL]!!, 1e-9)
@@ -896,18 +949,22 @@ class ReviewScoreTest {
         assertEquals(total, card.total!!, 1e-9)
         assertEquals(2, card.movesIn(Axis.OPENING))
         assertEquals(total, card[Axis.OPENING]!!, 1e-9)
-        for (axis in listOf(Axis.MIDDLEGAME, Axis.ENDGAME, Axis.SKILL)) {
+        // No time is known either, so 速度 stands at the total with the phases not reached and 技巧.
+        for (axis in listOf(Axis.MIDDLEGAME, Axis.ENDGAME, Axis.SPEED, Axis.SKILL)) {
             assertEquals("$axis", 0, card.movesIn(axis))
             assertEquals("$axis", total, card[axis]!!, 1e-9)
         }
-        // 稳健 has a move of its own wherever one was scored: the lower of the two.
-        assertEquals(1, card.movesIn(Axis.STEADINESS))
-        assertEquals(accuracy(0, -50), card[Axis.STEADINESS]!!, 1e-9)
         // Five corners, none of them missing.
         assertTrue(card.scores.all { it != null })
-        // With a third round every phase has a move, and 技巧 alone stands at the total.
+        // With the time known, a minute and a half for the two moves, 速度 has its own score.
+        val timed = score(initial, moves, levelBut(50, 0), best = List(5) { null }, playerMillis = 90_000L)
+        assertEquals(listOf(2, 0, 0, 2, 0), timed.moves)
+        assertEquals(50.0, timed[Axis.SPEED]!!, 1e-9)
+        assertEquals(total, timed.total!!, 1e-9)
+        // With a third round every phase has a move, and 速度 and 技巧 alone stand at the total.
         val longer = score(initial, shuffle(initial, 6), levelBut(50, 0, 0), best = List(7) { null })
-        assertEquals(listOf(1, 1, 1, 1, 0), longer.moves)
+        assertEquals(listOf(1, 1, 1, 0, 0), longer.moves)
+        assertEquals(longer.total!!, longer[Axis.SPEED]!!, 1e-9)
         assertEquals(longer.total!!, longer[Axis.SKILL]!!, 1e-9)
     }
 
@@ -934,7 +991,8 @@ class ReviewScoreTest {
         val other = Move(Position(9, 1), Position(7, 2), initial.getPiece(Position(9, 1))!!, null)
         val best = listOf(moves[0], moves[1], other, moves[3], moves[4], null)
         val verdicts = mapOf(4 to Review.Verdict.MISTAKE)
-        val card = score(initial, moves, readings, best, verdicts)
+        // Red took a minute over its three moves.
+        val card = score(initial, moves, readings, best, verdicts, playerMillis = 60_000L)
         // Two moves gain a little on the shallow reading, and make up for nothing of what the
         // third gives away, which is far more than a confirmed mistake has to.
         assertEquals(3, scored(card))
@@ -942,13 +1000,13 @@ class ReviewScoreTest {
         assertTrue("slip $slip", slip < 1.0)
         assertEquals(combine(100.0, 100.0, slip), card.total!!, 1e-9)
         assertEquals(45.97, card.total!!, 0.01)
-        // Three moves, one to a phase; 稳健 is the lowest of them, and 技巧 has the engine's move
-        // in two positions of three.
+        // Three moves, one to a phase; 速度 is of the three at 20 seconds each, and 技巧 has the
+        // engine's move in two positions of three.
         assertEquals(100.0, card[Axis.OPENING]!!, 1e-9)
         assertEquals(100.0, card[Axis.MIDDLEGAME]!!, 1e-9)
         assertEquals(combine(slip), card[Axis.ENDGAME]!!, 1e-9)
-        assertEquals(slip, card[Axis.STEADINESS]!!, 1e-9)
-        assertEquals(listOf(1, 1, 1, 1, 3), card.moves)
+        assertEquals(73.49, card[Axis.SPEED]!!, 0.005)
+        assertEquals(listOf(1, 1, 1, 3, 3), card.moves)
         assertEquals(100.0, card[Axis.SKILL]!!, 1e-9)
         // 炮二平五 was the engine's move; 马二进三 was not; the rook move cost too much.
         assertEquals(1, card.good)
@@ -997,14 +1055,8 @@ class ReviewScoreTest {
     /** The total of a simulated game for one side. */
     private fun total(game: Simulated, player: PieceColor) = ReviewScore.combine(accuracies(game, player))!!
 
-    /** 稳健 of a simulated game for one side. */
-    private fun steadiness(game: Simulated, player: PieceColor) = ReviewScore.steadiness(accuracies(game, player))!!
-
     private fun totals(kind: String, player: PieceColor = PieceColor.RED) =
         simulated.filter { it.kind == kind }.map { total(it, player) }
-
-    private fun steadinesses(kind: String, player: PieceColor = PieceColor.RED) =
-        simulated.filter { it.kind == kind }.map { steadiness(it, player) }
 
     @Test
     fun movesMadeAtRandomScoreLow() {
@@ -1062,38 +1114,16 @@ class ReviewScoreTest {
     }
 
     @Test
-    fun steadinessTellsTheSimulatedPlayersApart() {
-        // The mean of 稳健 for each kind of game. The plain mean of all a random mover's moves
-        // is 52 and 45 on these games, and a club player's 80.
-        for (kind in listOf("random", "weakopp-random")) {
-            val random = steadinesses(kind)
-            assertTrue("$kind mean ${random.average()}", random.average() <= 20.0)
-        }
-        val club = steadinesses("club")
-        assertTrue("club mean ${club.average()}", club.average() in 25.0..60.0)
-        val engine = steadinesses("engine")
-        assertTrue("engine lowest ${engine.min()}", engine.all { it >= 90.0 })
-        // As the prototype of the rule gave them, to a point.
-        fun check(kind: String, mean: Double) {
-            val scores = steadinesses(kind)
-            println(String.format(Locale.ROOT, "review calibration: 稳健 %-15s %5.1f %5.1f %5.1f", kind, scores.min(), scores.average(), scores.max()))
-            assertEquals("$kind mean", mean, scores.average(), 1.0)
-        }
-        check("random", 9.0)
-        check("weakopp-random", 7.0)
-        check("club", 40.0)
-        check("blunder1", 61.0)
-        check("engine", 97.0)
-    }
-
-    @Test
     fun theCardOfASimulatedGameHasThatTotalAndEveryAxisItsOwnScore() {
         // The same readings through score(), on moves that stand in for the game's (the total
-        // does not ask which axes a move counted in): the card's total and its 稳健 are the ones
-        // checked above, for either side. The moves are all played with every piece on the
-        // board, and yet no axis is left to borrow the total.
+        // does not ask which axes a move counted in), with 20 seconds on the player's clock for
+        // every move they made: the card's total is the one checked above, for either side, and
+        // the time has no part in it. The moves are all played with every piece on the board,
+        // and yet no axis is left to borrow the total.
+        var withUnscored = 0
         for ((g, game) in simulated.withIndex()) {
-            val moves = shuffle(initial, game.readings.size - 1)
+            val plies = game.readings.size - 1
+            val moves = shuffle(initial, plies)
             val readings = game.readings.map { cp ->
                 when {
                     cp > 20000 -> redMate((30000 - cp) / 100)
@@ -1102,17 +1132,28 @@ class ReviewScoreTest {
                 }
             }
             for (player in listOf(PieceColor.RED, PieceColor.BLACK)) {
-                val card = score(initial, moves, readings, player = player)
+                // Red moved first: all the moves the player made, scored or not.
+                val made = if (player == PieceColor.RED) (plies + 1) / 2 else plies / 2
+                val card = score(initial, moves, readings, player = player, playerMillis = 20_000L * made)
                 val what = "game $g (${game.kind}), $player"
                 assertEquals(what, total(game, player), card.total!!, 1e-9)
-                assertEquals(what, steadiness(game, player), card[Axis.STEADINESS]!!, 1e-9)
                 val count = accuracies(game, player).size
                 assertTrue(what, count >= 3)
                 assertEquals(what, count, scored(card))
-                assertEquals(what, ReviewScore.quarter(count), card.movesIn(Axis.STEADINESS))
+                // 速度 is of all the moves made, at 20 seconds each, however they were played.
+                if (made > count) withUnscored++
+                assertEquals(what, made, card.movesIn(Axis.SPEED))
+                assertEquals(what, 73.49, card[Axis.SPEED]!!, 0.005)
                 assertEquals(what, count, card.movesIn(Axis.SKILL))
                 assertTrue("$what: ${card.moves}", card.moves.all { it > 0 })
+                // With no time known the total is the same, and 速度 takes it.
+                val untimed = score(initial, moves, readings, player = player)
+                assertEquals(what, card.total!!, untimed.total!!, 0.0)
+                assertEquals(what, 0, untimed.movesIn(Axis.SPEED))
+                assertEquals(what, untimed.total!!, untimed[Axis.SPEED]!!, 0.0)
             }
         }
+        // In more than half of these some of the player's moves were not scored: 速度 counted them.
+        assertTrue("with moves not scored: $withUnscored", withUnscored >= 39)
     }
 }

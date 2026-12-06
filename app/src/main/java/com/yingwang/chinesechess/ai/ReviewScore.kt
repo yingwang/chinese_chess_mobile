@@ -9,10 +9,11 @@ import kotlin.math.asinh
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
 /**
  * The numbers on the review card (本局评测): five scores from 0 to 100 for how the player
- * played, their total, and how many good moves, mistakes and blunders they made.
+ * played, a total, and how many good moves, mistakes and blunders they made.
  *
  * Only the player's own moves are scored, each with an accuracy from 100 (it gave nothing
  * away) down to 0 ([accuracy]), from the review's two readings of it in centipawns for the
@@ -57,9 +58,7 @@ import kotlin.math.min
  * at random scores 21 to 54, 39 on average, where the rule before this one gave 55 to 82. One
  * who picks among the engine's best few moves at a shallow depth, with a careless move now
  * and then, scores 57 to 76; one who gives a piece away once and plays well otherwise, 73 to
- * 90; the engine itself, 98 to 100. 稳健 on the same games averages 9 for the player moving at
- * random, 40 for the one picking among the engine's best few, 61 for the one who gives a piece
- * away once, and 97 for the engine.
+ * 90; the engine itself, 98 to 100.
  *
  * An endgame study is judged by its goal instead, the mate within the moves it gives
  * ([score]'s studyMoves), and not by the readings: every study is a forced mate, decided from
@@ -67,11 +66,12 @@ import kotlin.math.min
  * sacrifice on the way to it as a loss, would charge correct moves for their own misreadings.
  * Its moves score 100 up to the one that lost it (none, in a study solved: every move of it
  * kept the mate in time), which scores 0 and is its one 败着; the moves after it, in a study
- * already lost, are not scored. See [lostAt]. 稳健 and 技巧 are worked out from those moves as
- * they are in a game; the move that lost the study counts for 技巧 as one where the engine's
- * move was not found, whatever was played.
+ * already lost, are not scored. See [lostAt]. 技巧 is worked out from those moves as it is in a
+ * game; the move that lost the study counts for it as one where the engine's move was not
+ * found, whatever was played. 速度 is from the time and the moves made, as it is in a game.
  *
- * The five axes, every one from the player's own scored moves:
+ * The five axes. 开局, 中局, 残局 and 技巧 are from the player's own scored moves, 速度 from the
+ * time the player took over all their moves:
  * - 开局, 中局, 残局 split the moves by the position each was played from, and each is the
  *   accuracies of its moves put together. 残局 once the attacking force on the board, both
  *   sides together, is down to [ENDGAME_FORCE] (a chariot counts two, a horse or a cannon one;
@@ -82,22 +82,25 @@ import kotlin.math.min
  *   has its last third as its ending, one from a set position its first third as its opening,
  *   and one with neither of those and no middlegame the third between them. A move still
  *   counts in exactly one phase.
- * - 稳健: the plain mean of the lowest quarter of the accuracies, the quarter rounded up to a
- *   whole move ([steadiness]): how much the player's worst moves gave away. The accuracies are
- *   the ones the total puts together, a confirmed mistake's or blunder's cap among them. One
- *   move in four thrown away takes it to 0, however good the other three.
+ * - 速度: how fast the player moved ([speed]). The time their side used in the game, divided by
+ *   the number of moves they made, scored or not, is the average time a move, and the score
+ *   is 100 halved for every [SPEED_HALF] seconds of it: 5 seconds a move gives about 93, 10
+ *   gives 86, 20 gives 73, 30 gives 63 and 60 gives 40. It says how fast the moves were made
+ *   and nothing of how good they were, and it does not enter the total.
  * - 技巧: how often the move played was the engine's first choice ([skill]), among the scored
  *   moves played from a position that had more than one legal move and where the engine's move
  *   is known. [SKILL_FULL] of them is full marks: on simulated games a stronger engine's own
  *   moves are the review's first choice only 55 to 66 times in 100, so six in ten scores 100,
  *   and so does more. Moves made at random are its first choice about 5 times in 100.
- * An axis that still has no move of its own takes the total as its score, so the card always
+ * An axis that still has no score of its own takes the total as its score, so the card always
  * draws five corners and never a line: a phase not reached in a game with fewer than three
  * scored moves, which is not split into thirds; 开局 and 中局 in a study, which keeps the phases
- * its positions have; 技巧 when no position counted for it. How many moves an axis has of its
- * own is in [Card.moves], and the card draws a borrowed number in a quieter colour. The total
- * is not the mean of the axes: it puts together the accuracies of all the scored moves, each
- * move once.
+ * its positions have; 技巧 when no position counted for it; 速度 when the time the player used
+ * is not known. How many moves an axis has of its own is in [Card.moves], and the card draws a
+ * borrowed number in a quieter colour. When no move was scored at all there is no total to
+ * take, and only 速度 has a score, if the time is known. The total is not the mean of the axes:
+ * it puts together the accuracies of all the scored moves, each move once, and 速度 has no part
+ * in it.
  *
  * 失误 and 败着 are the moves the deeper search confirmed ([Review.Verdict.MISTAKE] and
  * [Review.Verdict.BLUNDER]), the ones the review marks on its graph. A study, whose moves are
@@ -113,7 +116,7 @@ import kotlin.math.min
  * came from.
  */
 object ReviewScore {
-    enum class Axis { OPENING, MIDDLEGAME, ENDGAME, STEADINESS, SKILL }
+    enum class Axis { OPENING, MIDDLEGAME, ENDGAME, SPEED, SKILL }
 
     /** Rounds of a game from the usual start that are its opening. */
     const val OPENING_ROUNDS = 10
@@ -126,6 +129,12 @@ object ReviewScore {
      * that scores 100 ([skill]).
      */
     const val SKILL_FULL = 0.6
+
+    /**
+     * The average time a move, in seconds, that halves 速度 ([speed]): 45 seconds a move scores
+     * 50, and 90 scores 25.
+     */
+    const val SPEED_HALF = 45.0
 
     /** A share this close to 0 or 1 is a decided game (about 1050 centipawns): no 好棋 there. */
     const val DECIDED = 0.02
@@ -166,17 +175,21 @@ object ReviewScore {
 
     data class Card(
         /**
-         * The score of each axis, in [Axis] order: its own, or the [total] where it has no move
-         * of its own ([moves] is 0 there); null only when no move was scored at all.
+         * The score of each axis, in [Axis] order: its own, or the [total] where it has none of
+         * its own ([moves] is 0 there); null where it has none of its own and no move was scored
+         * at all, so that there is no total to take either.
          */
         val scores: List<Double?>,
         /**
          * How many of the player's moves each axis's own score is of, in [Axis] order: the moves
-         * of a phase; for 稳健 the lowest quarter of the scored moves it is the mean of, rounded
-         * up; for 技巧 the positions counted.
+         * of a phase; for 速度 all the moves the player made, scored or not; for 技巧 the positions
+         * counted. 0 where the axis has no score of its own.
          */
         val moves: List<Int>,
-        /** All the scored moves put together ([combine]), each once; null when none was scored. */
+        /**
+         * All the scored moves put together ([combine]), each once; null when none was scored.
+         * 速度 has no part in it.
+         */
         val total: Double?,
         val good: Int,
         val mistakes: Int,
@@ -227,16 +240,16 @@ object ReviewScore {
     }
 
     /**
-     * 稳健 of the moves with these [accuracies]: the plain mean of the lowest [quarter] of them;
-     * null when there are none. Accuracies of 100, 100, 100 and 0 give 0.
+     * 速度 of a player who made [moves] moves in [millis] milliseconds of their own time: 100
+     * halved for every [SPEED_HALF] seconds a move took on average, so 5 seconds a move gives
+     * 92.6, 45 gives 50 and 90 gives 25; null when the time is not known (0 or less) or no move
+     * was made.
      */
-    fun steadiness(accuracies: List<Double>): Double? {
-        if (accuracies.isEmpty()) return null
-        return accuracies.sorted().take(quarter(accuracies.size)).average()
+    fun speed(millis: Long, moves: Int): Double? {
+        if (millis <= 0 || moves <= 0) return null
+        val average = millis / 1000.0 / moves
+        return 100.0 * 0.5.pow(average / SPEED_HALF)
     }
-
-    /** A quarter of [scored] moves, rounded up to a whole move: one of four, two of five. */
-    fun quarter(scored: Int): Int = (scored + 3) / 4
 
     /**
      * 技巧 when the engine's first choice was played in [found] of the [counted] positions: 100
@@ -295,7 +308,10 @@ object ReviewScore {
      * endgame study [studyMoves] is the number of moves it gives the player to mate in, and
      * [lost] says the game's result went against the player (its winner is not the player: they
      * checked or chased perpetually, or it was drawn by repetition), which neither the board nor
-     * the moves left to play would show. Only a study uses it.
+     * the moves left to play would show. Only a study uses it. [playerMillis] is the time the
+     * player's side has used in the game, in milliseconds (GameController.clockTime), which 速度
+     * is worked out from with the number of moves the player made; null when it is not known,
+     * and 速度 then has no score of its own. It changes nothing else on the card.
      */
     fun score(
         start: Board,
@@ -305,7 +321,8 @@ object ReviewScore {
         verdicts: Map<Int, Review.Verdict>,
         player: PieceColor,
         studyMoves: Int? = null,
-        lost: Boolean = false
+        lost: Boolean = false,
+        playerMillis: Long? = null
     ): Card {
         val usualStart = Fen.format(start) == Fen.format(Board.createInitialBoard())
         // The player's scored moves in the order played: the accuracy of each, and the phase of
@@ -315,12 +332,15 @@ object ReviewScore {
         // 技巧: the positions counted, and those the engine's move was played in.
         var counted = 0
         var found = 0
+        // 速度: all the moves the player made, scored or not.
+        var made = 0
         var good = 0
         val lostAt = studyMoves?.let { lostAt(start, moves, redScores, player, it, lost) }
         val position = start.copy()
         for ((i, move) in moves.withIndex()) {
             val mover = position.currentPlayer
             if (move.piece.color == player) {
+                made++
                 val before = redScores.getOrNull(i)?.let { forSide(it, mover) }
                 val after = redScores.getOrNull(i + 1)?.let { forSide(it, mover.opposite()) }
                 val known = best.getOrNull(i)
@@ -360,10 +380,11 @@ object ReviewScore {
         }
         // A study keeps the phases its positions have.
         val phases = if (studyMoves == null) phases(natural) else natural
+        val pace = playerMillis?.let { speed(it, made) }
         // Each axis's own score, and how many moves it is of.
         val own = Axis.values().map { axis ->
             when (axis) {
-                Axis.STEADINESS -> steadiness(accuracies) to quarter(accuracies.size)
+                Axis.SPEED -> pace to (if (pace != null) made else 0)
                 Axis.SKILL -> skill(found, counted) to counted
                 else -> accuracies.filterIndexed { k, _ -> phases[k] == axis }.let { combine(it) to it.size }
             }
@@ -375,7 +396,7 @@ object ReviewScore {
         }
         val total = combine(accuracies)
         return Card(
-            // An axis with no move of its own stands at the total: five corners, whatever was played.
+            // An axis with no score of its own stands at the total: five corners, whatever was played.
             scores = own.map { (score, _) -> score ?: total },
             moves = own.map { (_, of) -> of },
             total = total,

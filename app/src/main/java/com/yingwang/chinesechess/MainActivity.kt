@@ -1170,7 +1170,8 @@ class MainActivity : AppCompatActivity() {
             analysis.best, analysis.verdicts, player,
             studyMoves = gameController.getEndgame()?.mateIn,
             // A study lost by 长将 has moves on the board and moves to play: only its result says so.
-            lost = gameController.result()?.let { it.winner != player } == true
+            lost = gameController.result()?.let { it.winner != player } == true,
+            playerMillis = gameController.clockTime(player)
         )
 
     /** The card's line under its title: the player's side, the opponent, the moves, the result. */

@@ -91,7 +91,7 @@
     <string name="review_axis_opening">开局</string>
     <string name="review_axis_middlegame">中局</string>
     <string name="review_axis_endgame">残局</string>
-    <string name="review_axis_steadiness">稳健</string>
+    <string name="review_axis_speed">速度</string>
     <string name="review_axis_skill">技巧</string>
     <string name="review_card_total">总分</string>
     <!-- Read out by TalkBack for an axis with no score, which the card shows as a dash. -->
