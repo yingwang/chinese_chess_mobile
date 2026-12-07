@@ -52,6 +52,7 @@
     <string name="draw_short">Draw</string>
     <string name="ai_thinking">AI thinking</string>
     <string name="checkmate_win">Checkmate. %1$s wins!</string>
+    <string name="mate_named_win">%1$s. %2$s wins!</string>
     <string name="perpetual_check_loss">Perpetual check loses. %1$s wins!</string>
     <string name="perpetual_chase_loss">Perpetual chase loses. %1$s wins!</string>
     <string name="stalemate_win">Stalemate: no legal move, and that loses. %1$s wins!</string>
@@ -109,6 +110,39 @@
     </plurals>
     <string name="review_card_won">You won</string>
     <string name="review_card_lost">You lost</string>
+
+    <!-- The names of mates (ai/MatePatterns) and openings (ai/OpeningNames): the game-over
+         dialog, the review panel's last line and the review card's second line. A mate's
+         name has no 杀 after it. -->
+    <string name="mate_da_dan_chuan_xin">Heart-piercing mate</string>
+    <string name="mate_chong_pao">Double-cannon mate</string>
+    <string name="mate_tian_di_pao">Heaven-and-earth mate</string>
+    <string name="mate_ma_hou_pao">Horse-cannon mate</string>
+    <string name="mate_men_gong">Smothered mate</string>
+    <string name="mate_shuang_che_cuo">Staggered-chariot mate</string>
+    <string name="mate_tie_men_shuan">Iron-bolt mate</string>
+    <string name="mate_wo_cao_ma">Crouching-horse mate</string>
+    <string name="mate_gua_jiao_ma">Corner-horse mate</string>
+    <string name="mate_ba_jiao_ma">Diagonal-horse mate</string>
+    <string name="mate_diao_yu_ma">Fishing-horse mate</string>
+    <string name="mate_ce_mian_hu">Side-tiger mate</string>
+    <string name="mate_bai_lian_jiang">Flying-general mate</string>
+    <string name="opening_zhong_pao">Central Cannon</string>
+    <string name="opening_xian_ren_zhi_lu">Pawn Opening</string>
+    <string name="opening_fei_xiang">Elephant Opening</string>
+    <string name="opening_qi_ma">Horse Opening</string>
+    <string name="opening_bian_ma">Edge Horse Opening</string>
+    <string name="opening_guo_gong_pao">Cross-Palace Cannon</string>
+    <string name="opening_shi_jiao_pao">Palace-Corner Cannon</string>
+    <string name="opening_ping_feng_ma">Central Cannon vs Screen Horses</string>
+    <string name="opening_shun_pao">Same-Direction Cannons</string>
+    <string name="opening_lie_pao">Opposite-Direction Cannons</string>
+    <string name="opening_fan_gong_ma">Central Cannon vs Reverse Palace</string>
+    <string name="opening_dan_ti_ma">Central Cannon vs Single Horse</string>
+    <string name="opening_jin_zu">Central Cannon vs Pawn</string>
+    <string name="opening_zu_di_pao">Pawn Opening vs Cannon</string>
+    <string name="opening_dui_bing">Opposing Pawns</string>
+    <string name="opening_fei_xiang_zhong_pao">Elephant vs Central Cannon</string>
 
     <!-- Toasts and snackbars -->
     <string name="not_your_turn">Not your turn</string>

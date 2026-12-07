@@ -5,6 +5,10 @@ import android.os.SystemClock
 import android.util.Log
 import com.yingwang.chinesechess.ai.ChessAI
 import com.yingwang.chinesechess.audio.GameAudioManager
+import com.yingwang.chinesechess.ai.MatePattern
+import com.yingwang.chinesechess.ai.MatePatterns
+import com.yingwang.chinesechess.ai.Opening
+import com.yingwang.chinesechess.ai.OpeningNames
 import com.yingwang.chinesechess.ai.PikafishEngine
 import com.yingwang.chinesechess.ai.Review
 import com.yingwang.chinesechess.ai.WeakPlay
@@ -680,6 +684,19 @@ class GameController(
 
     /** How the game ended (see [lastResult]). */
     fun result(): GameResult? = lastResult
+
+    /**
+     * The traditional name of the mate the game's last move gave ([MatePatterns]), worked out
+     * from the game's own moves, so a replay on the board does not change it. Null while the
+     * side to move is not mated, and for a mate that has no name the app knows.
+     */
+    fun matePattern(): MatePattern? {
+        val last = moveHistory.lastOrNull() ?: return null
+        return MatePatterns.name(positionAfter(moveHistory.size), last, moveHistory)
+    }
+
+    /** The name of the game's opening ([OpeningNames]); null for a study or an opening it does not know. */
+    fun opening(): Opening? = OpeningNames.of(initialBoard, moveHistory)
 
     private fun checkGameOver(): Boolean {
         val result = resultOf(board, positionHashes, initialBoard, moveHistory)

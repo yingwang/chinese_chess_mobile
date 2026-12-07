@@ -47,6 +47,8 @@ import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.yingwang.chinesechess.GameController.AIDifficulty
 import com.yingwang.chinesechess.GameController.GameMode
+import com.yingwang.chinesechess.ai.MatePattern
+import com.yingwang.chinesechess.ai.Opening
 import com.yingwang.chinesechess.ai.PikafishEngine
 import com.yingwang.chinesechess.ai.Review
 import com.yingwang.chinesechess.ai.ReviewScore
@@ -941,11 +943,15 @@ class MainActivity : AppCompatActivity() {
         }
         // Against the AI the player is told they won or lost, with how under it (GameOverText),
         // as online; it used to say only "Black wins!", with mate, the usual end, not named.
-        // Two players or two AIs keep the winning side, and mate is named there too.
+        // Two players or two AIs keep the winning side, and mate is named there too. A mate with
+        // a traditional name (MatePatterns) is called by it, 马后炮 rather than 将死.
+        val named = mateName(result)
         val headline = when {
-            vsAI -> getString(GameOverText.reason(result))
+            vsAI -> named ?: getString(GameOverText.reason(result))
             else -> when (result) {
-                is GameController.GameResult.Checkmate -> getString(R.string.checkmate_win, sideName(result.winner))
+                is GameController.GameResult.Checkmate ->
+                    if (named != null) getString(R.string.mate_named_win, named, sideName(result.winner))
+                    else getString(R.string.checkmate_win, sideName(result.winner))
                 is GameController.GameResult.Stalemate -> getString(R.string.stalemate_win, sideName(result.winner))
                 is GameController.GameResult.PerpetualCheck -> getString(R.string.perpetual_check_loss, sideName(result.winner))
                 is GameController.GameResult.PerpetualChase -> getString(R.string.perpetual_chase_loss, sideName(result.winner))
@@ -982,6 +988,10 @@ class MainActivity : AppCompatActivity() {
         builder.setNeutralButton(R.string.close, null)
         builder.show()
     }
+
+    /** The traditional name of the mate that ended the game ([NameText.mate]), when [result] is a mate that has one. */
+    private fun mateName(result: GameController.GameResult?): String? =
+        if (result is GameController.GameResult.Checkmate) gameController.matePattern()?.let { getString(NameText.mate(it)) } else null
 
     /** The human player in this game, if exactly one side is human. */
     private fun humanSide(): PieceColor? = when (gameController.getGameMode()) {
@@ -1174,7 +1184,11 @@ class MainActivity : AppCompatActivity() {
             playerMillis = gameController.clockTime(player)
         )
 
-    /** The card's line under its title: the player's side, the opponent, the moves, the result. */
+    /**
+     * The card's lines under its title: the player's side, the opponent, the moves, the result;
+     * then, on a line of their own, the opening and the mate by name, each when it has one
+     * (OpeningNames, MatePatterns), and no second line when neither has.
+     */
     private fun reviewCardSubtitle(player: PieceColor, plies: Int): String {
         val side = getString(if (player == PieceColor.RED) R.string.review_card_red else R.string.review_card_black)
         val opponent = when {
@@ -1200,7 +1214,12 @@ class MainActivity : AppCompatActivity() {
             gameController.isGameOver() && gameController.isEndgameMode() -> getString(R.string.endgame_failed_title)
             else -> getString(R.string.result_unfinished)
         }
-        return listOf(side, opponent, length, ending).joinToString(" · ")
+        val first = listOf(side, opponent, length, ending).joinToString(" · ")
+        val names = listOfNotNull(
+            gameController.opening()?.let { getString(NameText.opening(it)) },
+            gameController.matePattern()?.let { getString(NameText.mate(it)) }
+        )
+        return if (names.isEmpty()) first else first + "\n" + names.joinToString(" · ")
     }
 
     /** Moves the replay to the next marked move after the one on the board, or the one before. */
@@ -1365,8 +1384,11 @@ class MainActivity : AppCompatActivity() {
     private fun reviewLine(analysis: GameController.Analysis, index: Int): String {
         val moves = gameController.getMoveHistory()
         if (index >= moves.size) {
-            // A game reviewed before it is over ends on the position still being played.
-            val end = getString(
+            // A game reviewed before it is over ends on the position still being played. A game
+            // ended by a mate with a traditional name ends on that name (MatePatterns).
+            val mate = if (gameController.isGameOver()) gameController.matePattern() else null
+            val end = if (mate != null) getString(R.string.review_end, getString(NameText.mate(mate)))
+            else getString(
                 if (gameController.isGameOver()) R.string.review_end else R.string.review_now,
                 analysis.evals.getOrNull(index)?.let { evalSummary(it) } ?: ""
             )
@@ -2559,13 +2581,17 @@ class MainActivity : AppCompatActivity() {
             // Written by a newer version: ended, with nothing more this one can say about it.
             OnlineProtocol.ResultType.UNKNOWN -> R.string.online_reason_unknown
         }
+        // A mate is called by its traditional name when it has one, read from the board, which
+        // holds the mating move by now (MatePatterns); otherwise 将死, as for any other mate.
+        val message = (if (result.type == OnlineProtocol.ResultType.CHECKMATE) gameController.matePattern() else null)
+            ?.let { getString(NameText.mate(it)) } ?: getString(reason)
         if (!dialog) {
-            Snackbar.make(boardView, getString(reason), Snackbar.LENGTH_LONG).show()
+            Snackbar.make(boardView, message, Snackbar.LENGTH_LONG).show()
             return
         }
         val builder = AlertDialog.Builder(this, R.style.ChessDialogTheme)
             .setTitle(title)
-            .setMessage(reason)
+            .setMessage(message)
             .setPositiveButton(R.string.online_leave) { _, _ -> leaveOnline(finishedBefore = true) }
             .setNeutralButton(R.string.close, null)
         if (gameController.getMoveHistory().isNotEmpty()) {
@@ -2611,6 +2637,48 @@ internal object GameOverText {
         is GameController.GameResult.PerpetualChase -> R.string.online_reason_perpetual_chase
         GameController.GameResult.RepetitionDraw -> R.string.online_reason_repetition
         is GameController.GameResult.Resignation -> R.string.online_reason_you_resigned
+    }
+}
+
+/**
+ * The string for each mate's name ([MatePattern], from MatePatterns) and each opening's
+ * ([Opening], from OpeningNames), apart from the activity so the tests can check them. Each is
+ * named after its entry: mate_ma_hou_pao for [MatePattern.MA_HOU_PAO].
+ */
+internal object NameText {
+    fun mate(pattern: MatePattern): Int = when (pattern) {
+        MatePattern.DA_DAN_CHUAN_XIN -> R.string.mate_da_dan_chuan_xin
+        MatePattern.CHONG_PAO -> R.string.mate_chong_pao
+        MatePattern.TIAN_DI_PAO -> R.string.mate_tian_di_pao
+        MatePattern.MA_HOU_PAO -> R.string.mate_ma_hou_pao
+        MatePattern.MEN_GONG -> R.string.mate_men_gong
+        MatePattern.SHUANG_CHE_CUO -> R.string.mate_shuang_che_cuo
+        MatePattern.TIE_MEN_SHUAN -> R.string.mate_tie_men_shuan
+        MatePattern.WO_CAO_MA -> R.string.mate_wo_cao_ma
+        MatePattern.GUA_JIAO_MA -> R.string.mate_gua_jiao_ma
+        MatePattern.BA_JIAO_MA -> R.string.mate_ba_jiao_ma
+        MatePattern.DIAO_YU_MA -> R.string.mate_diao_yu_ma
+        MatePattern.CE_MIAN_HU -> R.string.mate_ce_mian_hu
+        MatePattern.BAI_LIAN_JIANG -> R.string.mate_bai_lian_jiang
+    }
+
+    fun opening(opening: Opening): Int = when (opening) {
+        Opening.ZHONG_PAO -> R.string.opening_zhong_pao
+        Opening.XIAN_REN_ZHI_LU -> R.string.opening_xian_ren_zhi_lu
+        Opening.FEI_XIANG -> R.string.opening_fei_xiang
+        Opening.QI_MA -> R.string.opening_qi_ma
+        Opening.BIAN_MA -> R.string.opening_bian_ma
+        Opening.GUO_GONG_PAO -> R.string.opening_guo_gong_pao
+        Opening.SHI_JIAO_PAO -> R.string.opening_shi_jiao_pao
+        Opening.PING_FENG_MA -> R.string.opening_ping_feng_ma
+        Opening.SHUN_PAO -> R.string.opening_shun_pao
+        Opening.LIE_PAO -> R.string.opening_lie_pao
+        Opening.FAN_GONG_MA -> R.string.opening_fan_gong_ma
+        Opening.DAN_TI_MA -> R.string.opening_dan_ti_ma
+        Opening.JIN_ZU -> R.string.opening_jin_zu
+        Opening.ZU_DI_PAO -> R.string.opening_zu_di_pao
+        Opening.DUI_BING -> R.string.opening_dui_bing
+        Opening.FEI_XIANG_ZHONG_PAO -> R.string.opening_fei_xiang_zhong_pao
     }
 }
 

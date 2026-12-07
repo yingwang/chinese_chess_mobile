@@ -33,7 +33,8 @@ import kotlin.math.sin
 
 /**
  * The review card (本局评测), as drawn in the approved second draft: the title in the Kai of the
- * pieces with a line under it (side, level, moves, result), the total in a ring at the top
+ * pieces with a line under it (side, level, moves, result; then the opening and the mate by name,
+ * on a line of their own, when either has one), the total in a ring at the top
  * right, a five-axis radar (开局 at the top, then clockwise 中局, 残局, 速度, 技巧) over faint
  * nested rings, and three counts at the bottom: good moves in jade, mistakes in amber and
  * blunders in ochre. An axis with no score shows "—" and is left out of the shape, which is
@@ -209,7 +210,10 @@ class ReviewCardView @JvmOverloads constructor(
         elevation = 8f * dp
     }
 
-    /** Shows [card] under [subtitle] (side · level · moves · result). */
+    /**
+     * Shows [card] under [subtitle] (side · level · moves · result), which may have a second
+     * line after a line break (opening · mate).
+     */
     fun show(card: ReviewScore.Card, subtitle: String) {
         this.card = card
         this.subtitle = subtitle
@@ -225,7 +229,7 @@ class ReviewCardView @JvmOverloads constructor(
         // A dash is read out as a word, not as "em dash".
         fun spoken(text: String) = if (text == DASH) noScore else text
         contentDescription = buildString {
-            append(title).append(". ").append(subtitle).append(". ").append(totalLabel).append(' ').append(spoken(totalText))
+            append(title).append(". ").append(subtitle.replace("\n", ". ")).append(". ").append(totalLabel).append(' ').append(spoken(totalText))
             for (k in 0 until 5) append(". ").append(axisNames[k]).append(' ').append(spoken(numberTexts[k]))
             for (i in 0 until 3) append(". ").append(chipLabels[i]).append(' ').append(chipCounts[i])
         }
@@ -392,26 +396,33 @@ class ReviewCardView @JvmOverloads constructor(
     }
 
     /**
-     * The subtitle in [width]: on one line from 12.5sp down to 11sp; then over two lines broken
-     * at a " · " between its parts (English on a narrow phone, or large text), down to 10sp;
-     * then, at 10sp, over as many lines as it takes (very large text on a narrow phone). Only a
-     * part too long for a line of its own is cut short, so the result at the end stays in sight.
+     * The subtitle in [width]: each of its lines (the first, and the names after a line break
+     * when there are any) on one line from 12.5sp down to 11sp; then one more line, broken at a
+     * " · " between its parts (English on a narrow phone, or large text), down to 10sp; then, at
+     * 10sp, over as many lines as it takes (very large text on a narrow phone). Only a part too
+     * long for a line of its own is cut short, so the result at the end stays in sight.
      */
     private fun arrangeSubtitle(width: Float) {
-        fitSize(metaPaint, subtitle, width, sp(12.5f), sp(11f))
-        val parts = subtitle.split(SEPARATOR)
-        // As much on each line as fits, the rest on the next.
+        val paragraphs = subtitle.split('\n')
+        metaPaint.textSize = sp(12.5f)
+        while (metaPaint.textSize > sp(11f) && paragraphs.any { metaPaint.measureText(it) > width }) {
+            metaPaint.textSize = max(sp(11f), metaPaint.textSize - 0.5f * dp)
+        }
+        // As much on each line as fits, the rest on the next; each paragraph starts a line.
         fun wrap(): List<String> {
             val lines = mutableListOf<String>()
-            for (part in parts) {
-                val joined = lines.lastOrNull()?.let { it + SEPARATOR + part }
-                if (joined != null && metaPaint.measureText(joined) <= width) lines[lines.size - 1] = joined
-                else lines += part
+            for (paragraph in paragraphs) {
+                val start = lines.size
+                for (part in paragraph.split(SEPARATOR)) {
+                    val joined = lines.takeIf { it.size > start }?.last()?.let { it + SEPARATOR + part }
+                    if (joined != null && metaPaint.measureText(joined) <= width) lines[lines.size - 1] = joined
+                    else lines += part
+                }
             }
             return lines
         }
         var lines = wrap()
-        while (metaPaint.textSize > sp(10f) && (lines.size > 2 || lines.any { metaPaint.measureText(it) > width })) {
+        while (metaPaint.textSize > sp(10f) && (lines.size > paragraphs.size + 1 || lines.any { metaPaint.measureText(it) > width })) {
             metaPaint.textSize = max(sp(10f), metaPaint.textSize - 0.5f * dp)
             lines = wrap()
         }

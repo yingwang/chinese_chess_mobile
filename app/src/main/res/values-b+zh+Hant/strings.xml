@@ -52,6 +52,7 @@
     <string name="draw_short">和棋</string>
     <string name="ai_thinking">AI 思考中</string>
     <string name="checkmate_win">将死，%1$s获胜！</string>
+    <string name="mate_named_win">%1$s，%2$s获胜！</string>
     <string name="perpetual_check_loss">长将判负，%1$s获胜！</string>
     <string name="perpetual_chase_loss">长捉判负，%1$s获胜！</string>
     <string name="stalemate_win">困毙，无子可走，%1$s获胜！</string>
@@ -108,6 +109,39 @@
     </plurals>
     <string name="review_card_won">你赢了</string>
     <string name="review_card_lost">你输了</string>
+
+    <!-- The names of mates (ai/MatePatterns) and openings (ai/OpeningNames): the game-over
+         dialog, the review panel's last line and the review card's second line. A mate's
+         name has no 杀 after it. -->
+    <string name="mate_da_dan_chuan_xin">大胆穿心</string>
+    <string name="mate_chong_pao">重炮</string>
+    <string name="mate_tian_di_pao">天地炮</string>
+    <string name="mate_ma_hou_pao">马后炮</string>
+    <string name="mate_men_gong">闷宫</string>
+    <string name="mate_shuang_che_cuo">双车错</string>
+    <string name="mate_tie_men_shuan">铁门栓</string>
+    <string name="mate_wo_cao_ma">卧槽马</string>
+    <string name="mate_gua_jiao_ma">挂角马</string>
+    <string name="mate_ba_jiao_ma">八角马</string>
+    <string name="mate_diao_yu_ma">钓鱼马</string>
+    <string name="mate_ce_mian_hu">侧面虎</string>
+    <string name="mate_bai_lian_jiang">白脸将</string>
+    <string name="opening_zhong_pao">中炮</string>
+    <string name="opening_xian_ren_zhi_lu">仙人指路</string>
+    <string name="opening_fei_xiang">飞相局</string>
+    <string name="opening_qi_ma">起马局</string>
+    <string name="opening_bian_ma">边马局</string>
+    <string name="opening_guo_gong_pao">过宫炮</string>
+    <string name="opening_shi_jiao_pao">士角炮</string>
+    <string name="opening_ping_feng_ma">中炮对屏风马</string>
+    <string name="opening_shun_pao">顺炮</string>
+    <string name="opening_lie_pao">列炮</string>
+    <string name="opening_fan_gong_ma">中炮对反宫马</string>
+    <string name="opening_dan_ti_ma">中炮对单提马</string>
+    <string name="opening_jin_zu">中炮对进卒</string>
+    <string name="opening_zu_di_pao">仙人指路对卒底炮</string>
+    <string name="opening_dui_bing">对兵局</string>
+    <string name="opening_fei_xiang_zhong_pao">飞相对中炮</string>
 
     <!-- Toasts and snackbars -->
     <string name="not_your_turn">不是你的回合</string>
