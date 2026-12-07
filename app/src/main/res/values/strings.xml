@@ -222,7 +222,17 @@
     <string name="leaderboard_sign_in_failed">Sign in to Google Play Games to see the leaderboard</string>
     <string name="leaderboard_unavailable">The leaderboard can\'t be opened right now</string>
     <string name="about">About</string>
-    <string name="stats_message">Title: %1$s\nRating: %2$d\n\nGames: %3$d\nWon: %4$d  Lost: %5$d  Drawn: %6$d\nWin rate: %7$s</string>
+    <!-- My record: a card for each, the name on the left and the player's own on the right. -->
+    <string name="stats_rank">Title</string>
+    <string name="stats_rating">Rating</string>
+    <string name="stats_games">Games</string>
+    <string name="stats_results">Won · lost · drawn</string>
+    <string name="stats_win_rate">Win rate</string>
+    <plurals name="stats_games_count">
+        <item quantity="one">%d game</item>
+        <item quantity="other">%d games</item>
+    </plurals>
+    <string name="stats_results_value">%1$d · %2$d · %3$d</string>
     <string name="export_none">No moves to export</string>
     <string name="export_title">Chinese chess game record</string>
     <string name="export_date">Date: %1$s</string>

@@ -1979,20 +1979,20 @@ class MainActivity : AppCompatActivity() {
         toast(if (isMuted) R.string.muted_toast else R.string.unmuted_toast)
     }
 
+    /**
+     * 战绩: the player's title, rating, games, wins, losses and draws, and win rate, a card each,
+     * with the leaderboard (Play Games, signing in if need be) and Close under them.
+     */
     private fun showStatsDialog() {
         val stats = RatingSystem.getStats(this)
-        AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(R.string.my_stats)
-            .setMessage(
-                getString(
-                    R.string.stats_message,
-                    stats.rankTitle, stats.rating, stats.games,
-                    stats.wins, stats.losses, stats.draws, stats.winRate
-                )
-            )
-            .setPositiveButton(R.string.ok, null)
-            .setNeutralButton(R.string.leaderboard) { _, _ -> Leaderboard.show(this) }
-            .show()
+        val sheet = ChessSheet(this, getString(R.string.my_stats))
+        sheet.info(getString(R.string.stats_rank), stats.rankTitle)
+        sheet.info(getString(R.string.stats_rating), stats.rating.toString())
+        sheet.info(getString(R.string.stats_games), resources.getQuantityString(R.plurals.stats_games_count, stats.games, stats.games))
+        sheet.info(getString(R.string.stats_results), getString(R.string.stats_results_value, stats.wins, stats.losses, stats.draws))
+        sheet.info(getString(R.string.stats_win_rate), stats.winRate)
+        sheet.buttons(getString(R.string.leaderboard), getString(R.string.close), onGhost = { Leaderboard.show(this) }) {}
+        sheet.show()
     }
 
     private fun exportMoveHistory() {

@@ -221,7 +221,16 @@
     <string name="leaderboard_sign_in_failed">登录 Google Play 游戏后才能看排行榜</string>
     <string name="leaderboard_unavailable">排行榜暂时打不开</string>
     <string name="about">关于</string>
-    <string name="stats_message">等级: %1$s\n积分: %2$d\n\n总局数: %3$d\n胜: %4$d  负: %5$d  平: %6$d\n胜率: %7$s</string>
+    <!-- 战绩: a card for each, the name on the left and the player's own on the right. -->
+    <string name="stats_rank">等级</string>
+    <string name="stats_rating">积分</string>
+    <string name="stats_games">对局</string>
+    <string name="stats_results">胜负平</string>
+    <string name="stats_win_rate">胜率</string>
+    <plurals name="stats_games_count">
+        <item quantity="other">%d 局</item>
+    </plurals>
+    <string name="stats_results_value">%1$d 胜 %2$d 负 %3$d 平</string>
     <string name="export_none">没有棋谱可导出</string>
     <string name="export_title">中国象棋棋谱</string>
     <string name="export_date">日期: %1$s</string>

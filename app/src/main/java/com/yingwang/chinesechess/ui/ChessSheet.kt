@@ -270,6 +270,17 @@ class ChessSheet(owner: Context, title: CharSequence) : Dialog(owner, R.style.Ch
             }
         }
 
+    /**
+     * Adds a card that only tells: [name] and its [value], not to be tapped; a screen reader
+     * reads the two together.
+     */
+    fun info(name: CharSequence, value: CharSequence?): SheetCard =
+        card(name, value).apply {
+            isClickable = false
+            isFocusable = false
+            ViewCompat.setScreenReaderFocusable(this, true)
+        }
+
     /** Scrolls the list, when it is taller than its room, so that [card] is in sight. */
     fun reveal(card: View) {
         scroller.post {
@@ -350,10 +361,11 @@ class ChessSheet(owner: Context, title: CharSequence) : Dialog(owner, R.style.Ch
     }
 
     /**
-     * Adds the buttons at the bottom: [cancel], a pale pill that cancels the sheet as Back would,
-     * and [confirm], a jade one that closes it and then does [onConfirm].
+     * Adds the buttons at the bottom: [ghost], a pale pill, and [confirm], a jade one that closes
+     * the sheet and then does [onConfirm]. The pale one cancels the sheet as Back would, or, given
+     * [onGhost], closes it and does that.
      */
-    fun buttons(cancel: CharSequence, confirm: CharSequence, onConfirm: () -> Unit) {
+    fun buttons(ghost: CharSequence, confirm: CharSequence, onGhost: (() -> Unit)? = null, onConfirm: () -> Unit) {
         fun pill(text: CharSequence, ground: GradientDrawable, textColor: Int, bold: Boolean) = TextView(context).apply {
             this.text = text
             textSize = NAME_SP
@@ -368,9 +380,16 @@ class ChessSheet(owner: Context, title: CharSequence) : Dialog(owner, R.style.Ch
             isClickable = true
             isFocusable = true
         }
-        val ghost = pill(cancel, GradientDrawable().apply { setColor(color(R.color.sheet_ghost)) },
+        val pale = pill(ghost, GradientDrawable().apply { setColor(color(R.color.sheet_ghost)) },
             color(R.color.sheet_ghost_text), bold = false)
-        ghost.setOnClickListener { cancel() }
+        pale.setOnClickListener {
+            if (leaving || removed) return@setOnClickListener
+            if (onGhost == null) cancel()
+            else {
+                dismiss()
+                onGhost()
+            }
+        }
         val go = pill(confirm, GradientDrawable(GradientDrawable.Orientation.TL_BR,
             intArrayOf(color(R.color.sheet_go_start), color(R.color.sheet_go_end))), color(R.color.sheet_on_go), bold = true)
         go.setOnClickListener {
@@ -381,7 +400,7 @@ class ChessSheet(owner: Context, title: CharSequence) : Dialog(owner, R.style.Ch
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             isBaselineAligned = false
-            addView(ghost, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = px(5f) })
+            addView(pale, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = px(5f) })
             addView(go, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = px(5f) })
         }
         footer.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {

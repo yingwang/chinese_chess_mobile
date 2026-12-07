@@ -28,9 +28,9 @@ class EndingFontTest {
         "endgame_solved_message", "endgame_failed_message",
         "close", "review_game", "play_again", "online_leave", "endgame_next", "endgame_retry", "endgame_solution",
         // The titles of the sheets (MainActivity: More, New game, the level, Review, Settings,
-        // the theme, playing a friend, the side, the studies).
+        // the theme, playing a friend, the side, the studies, the record).
         "more", "new_game", "difficulty_title", "difficulty_first_title", "menu_settings", "theme_title",
-        "online_play", "online_pick_side", "endgame_select_progress"
+        "online_play", "online_pick_side", "endgame_select_progress", "my_stats"
     )
 
     private fun strings(folder: String): Map<String, String> {
