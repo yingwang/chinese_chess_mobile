@@ -51,13 +51,7 @@
     <string name="wins_short">%1$s wins</string>
     <string name="draw_short">Draw</string>
     <string name="ai_thinking">AI thinking</string>
-    <string name="checkmate_win">Checkmate. %1$s wins!</string>
-    <string name="mate_named_win">%1$s. %2$s wins!</string>
-    <string name="perpetual_check_loss">Perpetual check loses. %1$s wins!</string>
-    <string name="perpetual_chase_loss">Perpetual chase loses. %1$s wins!</string>
-    <string name="stalemate_win">Stalemate: no legal move, and that loses. %1$s wins!</string>
     <string name="stalemate_win_short">Stalemate, %1$s wins</string>
-    <string name="repetition_draw">Same position three times. Draw!</string>
     <string name="rating_summary">\n\nRating: %1$s (%2$s)\nTitle: %3$s</string>
     <!-- A challenge game the engine could not play: the built-in search stood in at every level. -->
     <string name="fallback_unrated">The engine could not run, so this game is not rated</string>

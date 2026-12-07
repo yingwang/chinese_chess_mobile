@@ -7,10 +7,14 @@ import android.app.Dialog
 import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.ColorStateList
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
@@ -59,11 +63,15 @@ import com.yingwang.chinesechess.online.OnlineProtocol
 import com.yingwang.chinesechess.online.OnlineSession
 import com.yingwang.chinesechess.online.OnlineStore
 import com.yingwang.chinesechess.ui.BoardView
+import com.yingwang.chinesechess.ui.EndingMood
+import com.yingwang.chinesechess.ui.EndingOverlay
 import com.yingwang.chinesechess.ui.EvalBarView
 import com.yingwang.chinesechess.ui.EvalGraphView
 import com.yingwang.chinesechess.ui.ReviewCardView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -174,6 +182,8 @@ class MainActivity : AppCompatActivity() {
         updateSystemBarAppearance()
         setContentView(R.layout.activity_main)
         onBackPressedDispatcher.addCallback(this, exitReplayOnBack)
+        // Added later, so it goes first: Back closes the end of a game before it leaves a replay.
+        onBackPressedDispatcher.addCallback(this, closeEndingOnBack)
 
         val rootView = findViewById<View>(android.R.id.content)
         ViewCompat.setOnApplyWindowInsetsListener(rootView) { v, insets ->
@@ -242,6 +252,8 @@ class MainActivity : AppCompatActivity() {
         // Out of sight, an online game lets go of its connection; the friend sees this player
         // offline until the app is back, and the moves made meanwhile arrive then.
         OnlineSession.screenInSight(false)
+        // The end of a game still moving is finished, to be found at rest on coming back.
+        ending?.settle()
     }
 
     override fun onResume() {
@@ -316,6 +328,9 @@ class MainActivity : AppCompatActivity() {
         }
         // The card is drawn in the palette it was opened with; open it again in the new one.
         if (reviewCardDialog?.isShowing == true) showReviewCard()
+        // So is the end of a game, and it is laid out on the old screen: built again on the new
+        // one, in the new words and palette, at rest (a name still playing is not played again).
+        endingSpec?.let { showEnding(animate = false, spec = it) }
     }
 
     private fun showThemeDialog() {
@@ -916,8 +931,9 @@ class MainActivity : AppCompatActivity() {
     // ── End of a game ──
 
     /**
-     * The result, then something to do next: play again, look at the move that cost the most,
-     * or, after a run of wins or losses at one level, move to the next level.
+     * The result, then something to do next: play again, or review the game. Shown as the end
+     * of a game (showEnding, EndingOverlay) in place of the dialog it used to be, with the same
+     * words, lines and buttons.
      */
     private fun showGameOver(result: GameController.GameResult) {
         // The status line was drawn with the move, before the result was known (a repeated
@@ -932,7 +948,7 @@ class MainActivity : AppCompatActivity() {
             // Leaving the defender without a move (困毙) wins the study as surely as mate.
             val won = (result is GameController.GameResult.Checkmate || result is GameController.GameResult.Stalemate) &&
                 result.winner == playerColor
-            showEndgameResult(solved = won)
+            showEndgameResult(solved = won, result = result)
             return
         }
         val vsAI = gameController.getGameMode() == GameMode.PLAYER_VS_AI && !gameController.isEndgameMode()
@@ -941,57 +957,178 @@ class MainActivity : AppCompatActivity() {
             playerColor -> 1.0
             else -> 0.0
         }
-        // Against the AI the player is told they won or lost, with how under it (GameOverText),
-        // as online; it used to say only "Black wins!", with mate, the usual end, not named.
-        // Two players or two AIs keep the winning side, and mate is named there too. A mate with
-        // a traditional name (MatePatterns) is called by it, 马后炮 rather than 将死.
-        val named = mateName(result)
-        val headline = when {
-            vsAI -> named ?: getString(GameOverText.reason(result))
-            else -> when (result) {
-                is GameController.GameResult.Checkmate ->
-                    if (named != null) getString(R.string.mate_named_win, named, sideName(result.winner))
-                    else getString(R.string.checkmate_win, sideName(result.winner))
-                is GameController.GameResult.Stalemate -> getString(R.string.stalemate_win, sideName(result.winner))
-                is GameController.GameResult.PerpetualCheck -> getString(R.string.perpetual_check_loss, sideName(result.winner))
-                is GameController.GameResult.PerpetualChase -> getString(R.string.perpetual_chase_loss, sideName(result.winner))
-                GameController.GameResult.RepetitionDraw -> getString(R.string.repetition_draw)
-                // Only a game against the AI is resigned this way; listed so the match stays whole.
-                is GameController.GameResult.Resignation -> getString(R.string.online_reason_you_resigned)
+        // Against the AI the player is told they won or lost, with how under it (EndingText), as
+        // online; it used to say only "Black wins!", with mate, the usual end, not named. Two
+        // players or two AIs are told the winning side ("红方获胜"), with how under it too. A mate
+        // with a traditional name (MatePatterns) is called by it, 马后炮 rather than 将死.
+        val player = if (vsAI) playerColor else null
+        val pattern = EndingText.mate(result, gameController.matePattern())
+        // The rating is changed here, once; the lines that say so are built from what it gave.
+        val rated = vsAI && isRatedGame()
+        // The engine could not play (GameController.fallbackPlayed): every level was the same
+        // 3-ply search, so a rating change for the level chosen would be false either way. Not
+        // rated, not posted to the leaderboard.
+        val unrated = rated && gameController.fallbackPlayed
+        val ratingChange = if (rated && !unrated) {
+            val change = RatingSystem.recordGame(this, gameController.getDifficulty(), playerScore)
+            change to RatingSystem.getStats(this)
+        } else null
+        if (ratingChange != null) Leaderboard.post(this)
+        val reviewable = gameController.getMoveHistory().isNotEmpty()
+        showEnding {
+            val rating = ratingChange?.let { (change, stats) ->
+                val rank = resources.getStringArray(R.array.rank_titles).getOrElse(stats.rankIndex) { stats.rankTitle }
+                getString(R.string.rating_summary, stats.rating.toString(), (if (change >= 0) "+" else "") + change, rank).trim()
             }
+            EndingOverlay.Spec(
+                mood = EndingText.mood(result.winner, player),
+                name = pattern?.let { getString(NameText.mate(it)) },
+                // The winner's name goes into 红方获胜; the other titles take nothing.
+                title = EndingText.bare(getString(EndingText.title(result, player), result.winner?.let { sideName(it) } ?: "")),
+                reason = getString(EndingText.reason(result, pattern)),
+                extra = if (unrated) getString(R.string.fallback_unrated) else rating,
+                buttons = listOfNotNull(
+                    EndingOverlay.Button(getString(R.string.close)) { closeEnding() },
+                    if (reviewable) endingButton(R.string.review_game) { startReview() } else null,
+                    endingButton(R.string.play_again) { beginNewGame { gameController.startNewGame() } }
+                )
+            )
         }
-        val message = StringBuilder(headline)
-        if (vsAI && isRatedGame()) {
-            if (gameController.fallbackPlayed) {
-                // The engine could not play (GameController.fallbackPlayed): every level was the
-                // same 3-ply search, so a rating change for the level chosen would be false
-                // either way. Not rated, not posted to the leaderboard.
-                message.append("\n\n").append(getString(R.string.fallback_unrated))
-            } else {
-                val change = RatingSystem.recordGame(this, gameController.getDifficulty(), playerScore)
-                val stats = RatingSystem.getStats(this)
-                val sign = if (change >= 0) "+" else ""
-                message.append(getString(R.string.rating_summary, stats.rating.toString(), "$sign$change", stats.rankTitle))
-                Leaderboard.post(this)
-            }
-        }
-
-        val builder = AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(GameOverText.title(result, if (vsAI) playerColor else null))
-            .setMessage(message)
-            .setPositiveButton(R.string.play_again) { _, _ ->
-                beginNewGame { gameController.startNewGame() }
-            }
-        if (gameController.getMoveHistory().isNotEmpty()) {
-            builder.setNegativeButton(R.string.review_game) { _, _ -> startReview() }
-        }
-        builder.setNeutralButton(R.string.close, null)
-        builder.show()
     }
 
-    /** The traditional name of the mate that ended the game ([NameText.mate]), when [result] is a mate that has one. */
-    private fun mateName(result: GameController.GameResult?): String? =
-        if (result is GameController.GameResult.Checkmate) gameController.matePattern()?.let { getString(NameText.mate(it)) } else null
+    // ── The end of a game on screen ──
+
+    /** The end of the game on screen (showEnding), once its pictures are loaded. */
+    private var ending: EndingOverlay? = null
+    /**
+     * What the end of the game on screen shows, kept to build it again in the new resources after
+     * a change of configuration; null when none is up or coming up.
+     */
+    private var endingSpec: (() -> EndingOverlay.Spec)? = null
+    /** The pictures for the end on screen and its mood, kept so it is built again without loading them again. */
+    private var endingArt: Pair<EndingMood, EndingOverlay.Art>? = null
+    /** Counts the ends shown, so pictures that load after theirs was replaced or closed are dropped. */
+    private var endingToken = 0
+    /** The review card came up while the end was on screen: it is shown when the end is closed. */
+    private var reviewCardAfterEnding = false
+
+    /** Back closes the end of the game, as it closed the dialog; enabled only while one is up. */
+    private val closeEndingOnBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = closeEnding()
+    }
+
+    /**
+     * Shows the end of a game (EndingOverlay) as [spec] builds it, in place of whatever end was
+     * up: the mate's name first when it has one, then the result. Without [animate] (the
+     * system's animations off, or after a change of configuration) it opens straight on the
+     * result, at rest. Its pictures are loaded off the main thread first, so the move that ended
+     * the game is not held up.
+     */
+    private fun showEnding(animate: Boolean = animationsOn(), spec: () -> EndingOverlay.Spec) {
+        if (isFinishing || isDestroyed) return
+        val kept = endingArt
+        dismissEnding()
+        val token = endingToken
+        endingSpec = spec
+        closeEndingOnBack.isEnabled = true
+        val built = spec()
+        val stroke = animate && built.name != null
+        val art = kept?.takeIf { it.first == built.mood && (!stroke || it.second.stroke != null) }?.second
+        if (art != null) {
+            endingArt = kept
+            attachEnding(built, art, animate)
+            return
+        }
+        lifecycleScope.launch {
+            val loaded = withContext(Dispatchers.Default) { loadEndingArt(built.mood, stroke) }
+            if (token != endingToken || isFinishing || isDestroyed) return@launch
+            endingArt = built.mood to loaded
+            // Loaded with the app gone to the background: found at rest on coming back.
+            attachEnding(built, loaded, animate && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        }
+    }
+
+    private fun attachEnding(spec: EndingOverlay.Spec, art: EndingOverlay.Art, animate: Boolean) {
+        val overlay = EndingOverlay(this, spec, art) { endingAnchors() }
+        overlay.onOutsideTap = { closeEnding() }
+        // Over the whole window, the status bar included, which the sky goes behind.
+        (window.decorView as ViewGroup).addView(
+            overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        ending = overlay
+        // The screen under it is not read out while it is up, as under a dialog.
+        findViewById<View>(android.R.id.content)?.importantForAccessibility =
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        overlay.play(animate)
+    }
+
+    /** Takes the end of the game away, if one is up or loading, and nothing more. */
+    private fun dismissEnding() {
+        endingToken++
+        endingSpec = null
+        endingArt = null
+        closeEndingOnBack.isEnabled = false
+        ending?.let { overlay ->
+            overlay.release()
+            (overlay.parent as? ViewGroup)?.removeView(overlay)
+            findViewById<View>(android.R.id.content)?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        }
+        ending = null
+    }
+
+    /**
+     * Close, Back, or a tap off the dock: back to the board, as closing the dialog was. A review
+     * card that came up meanwhile is shown now.
+     */
+    private fun closeEnding() {
+        dismissEnding()
+        if (reviewCardAfterEnding) {
+            reviewCardAfterEnding = false
+            showReviewCard()
+        }
+    }
+
+    /** A button of the end of a game that closes it and then does [action]. */
+    private fun endingButton(label: Int, action: () -> Unit) = EndingOverlay.Button(getString(label)) {
+        reviewCardAfterEnding = false
+        dismissEnding()
+        action()
+    }
+
+    /** Where the board and the strip under it are, for the end of a game; null until the board is laid out. */
+    private fun endingAnchors(): EndingOverlay.Anchors? {
+        if (!::boardView.isInitialized || !boardView.isLaidOut || boardView.cell <= 0f) return null
+        val at = IntArray(2)
+        boardView.getLocationInWindow(at)
+        val board = RectF(at[0].toFloat(), at[1].toFloat(), (at[0] + boardView.width).toFloat(), (at[1] + boardView.height).toFloat())
+        val belowView = findViewById<View>(R.id.belowBoard)
+        val below = if (belowView != null && belowView.isLaidOut && belowView.isShown) {
+            belowView.getLocationInWindow(at)
+            RectF(at[0].toFloat(), at[1].toFloat(), (at[0] + belowView.width).toFloat(), (at[1] + belowView.height).toFloat())
+        } else RectF()
+        val top = ViewCompat.getRootWindowInsets(window.decorView)?.getInsets(WindowInsetsCompat.Type.systemBars())?.top ?: 0
+        return EndingOverlay.Anchors(board, board.top + boardView.topRankY, boardView.cell, below, top)
+    }
+
+    /** Whether the system lets things move: not when its animator duration scale is off. */
+    private fun animationsOn(): Boolean {
+        val scale = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        return scale > 0f && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
+    }
+
+    /** The sky for [mood] and, with [stroke], the ink stroke for a mate's name; off the main thread. */
+    private fun loadEndingArt(mood: EndingMood, stroke: Boolean): EndingOverlay.Art {
+        val options = BitmapFactory.Options().apply { inScaled = false }
+        val sky = when (mood) {
+            EndingMood.WIN -> R.drawable.ending_sky_win
+            EndingMood.LOSS -> R.drawable.ending_sky_loss
+            EndingMood.DRAW -> R.drawable.ending_sky_draw
+        }
+        return EndingOverlay.Art(
+            BitmapFactory.decodeResource(resources, sky, options),
+            if (stroke) BitmapFactory.decodeResource(resources, R.drawable.ending_ink_stroke, options) else null
+        )
+    }
 
     /** The human player in this game, if exactly one side is human. */
     private fun humanSide(): PieceColor? = when (gameController.getGameMode()) {
@@ -1086,6 +1223,7 @@ class MainActivity : AppCompatActivity() {
         review = null
         reviewedMoves = null
         reviewCardShownAtEnd = null
+        reviewCardAfterEnding = false
         deepLooks.clear()
         deepLooksTried.clear()
     }
@@ -1121,6 +1259,11 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         val analysis = currentReview() ?: return
         val player = humanSide() ?: return
+        // Not over the end of the game: the card waits for it to be closed (closeEnding).
+        if (endingSpec != null) {
+            reviewCardAfterEnding = true
+            return
+        }
         val card = reviewCard(analysis, player)
         if (gameController.isGameOver()) reviewCardShownAtEnd = analysis
         val view = ReviewCardView(this).apply {
@@ -1556,6 +1699,8 @@ class MainActivity : AppCompatActivity() {
      * begun from a replay used to keep the old replay bar, and a board that took no touches.
      */
     private fun beginNewGame(start: () -> Unit) {
+        // The end of the last game goes, however the new one was asked for.
+        dismissEnding()
         stopReview()
         forgetReview()
         // Cleared here, not only when the position changes: a new game can open on the very
@@ -1568,28 +1713,38 @@ class MainActivity : AppCompatActivity() {
         updateReplayBar()
     }
 
-    /** Solved: next study or the same again. Not solved: again, or see how it goes. */
-    private fun showEndgameResult(solved: Boolean) {
+    /**
+     * Solved: next study or the same again. Not solved: again, or see how it goes. Shown as the
+     * end of a game (showEnding) with the buttons the dialog had, in its order (neutral,
+     * negative, positive); a study ended by a mate with a name ([result]) plays it first.
+     */
+    private fun showEndgameResult(solved: Boolean, result: GameController.GameResult? = null) {
         val study = gameController.getEndgame() ?: return
         if (solved) EndgameStudies.markSolved(this, study.id)
         val next = EndgameStudies.nextUnsolved(this, study)
-        val builder = AlertDialog.Builder(this, R.style.ChessDialogTheme)
-        if (solved) {
-            builder.setTitle(R.string.endgame_solved_title)
-                .setMessage(getString(R.string.endgame_solved_message, study.name, study.mateIn))
-            if (next != null) builder.setPositiveButton(R.string.endgame_next) { _, _ -> startStudy(next) }
-            builder.setNegativeButton(R.string.endgame_retry) { _, _ -> startStudy(study) }
-        } else {
-            builder.setTitle(R.string.endgame_failed_title)
-                .setMessage(getString(R.string.endgame_failed_message, study.mateIn))
-                .setPositiveButton(R.string.endgame_retry) { _, _ -> startStudy(study) }
-                .setNegativeButton(R.string.endgame_solution) { _, _ -> showSolution(study) }
-            if (next != null) builder.setNeutralButton(R.string.endgame_next) { _, _ -> startStudy(next) }
+        val pattern = result?.let { EndingText.mate(it, gameController.matePattern()) }
+        showEnding {
+            EndingOverlay.Spec(
+                mood = EndingText.studyMood(solved),
+                name = pattern?.let { getString(NameText.mate(it)) },
+                title = EndingText.bare(getString(EndingText.studyTitle(solved))),
+                reason = if (solved) getString(R.string.endgame_solved_message, study.name, study.mateIn)
+                else getString(R.string.endgame_failed_message, study.mateIn),
+                extra = null,
+                buttons = if (solved) listOfNotNull(
+                    endingButton(R.string.endgame_retry) { startStudy(study) },
+                    next?.let { endingButton(R.string.endgame_next) { startStudy(it) } }
+                ) else listOfNotNull(
+                    next?.let { endingButton(R.string.endgame_next) { startStudy(it) } },
+                    endingButton(R.string.endgame_solution) { showSolution(study) },
+                    endingButton(R.string.endgame_retry) { startStudy(study) }
+                )
+            )
         }
-        builder.show()
     }
 
     private fun showSolution(study: EndgameStudy) {
+        dismissEnding()
         // The study is set up afresh for its solution: a review of the attempt is over with it.
         stopReview()
         forgetReview()
@@ -1951,7 +2106,6 @@ class MainActivity : AppCompatActivity() {
      * the database has taken the move, and dropped if it turned the move down.
      */
     private var pendingOnlineResult: Pair<Int, OnlineProtocol.WireResult>? = null
-    private var onlineResultDialog: AlertDialog? = null
     /** The friend's connection; null until they have taken their seat. */
     private var opponentConnected: Boolean? = null
     /** Shown in the status line once this phone has been without a connection for a moment. */
@@ -2031,8 +2185,7 @@ class MainActivity : AppCompatActivity() {
                 // The room took another result than the one this board announced (the friend's
                 // got there first, or this one was turned down): the room's is the game's, and
                 // the player is told it, as the friend is.
-                onlineResultDialog?.dismiss()
-                onlineResultDialog = null
+                dismissEnding()
                 onlineResult = null
                 pendingOnlineResult = null
             }
@@ -2280,7 +2433,7 @@ class MainActivity : AppCompatActivity() {
         onlineResult = null
         onlineRoomResult = null
         pendingOnlineResult = null
-        onlineResultDialog = null
+        dismissEnding()
         opponentConnected = null
         onlineReconnecting = false
         OnlineStore.save(this, session.code, session.myColor)
@@ -2382,8 +2535,7 @@ class MainActivity : AppCompatActivity() {
         pendingOnlineResult = null
         onlineResult = null
         onlineEndedAt = null
-        onlineResultDialog?.dismiss()
-        onlineResultDialog = null
+        dismissEnding()
         if (gameController.isInReplayMode()) exitReplay()
         stopReview()
         val played = gameController.startOnlineGame(session.myColor, moves.map { it.from to it.to })
@@ -2521,8 +2673,7 @@ class MainActivity : AppCompatActivity() {
         onlineResult = null
         onlineRoomResult = null
         pendingOnlineResult = null
-        onlineResultDialog?.dismiss()
-        onlineResultDialog = null
+        dismissEnding()
         if (gameController.isInReplayMode()) exitReplay()
         stopReview()
         forgetReview()
@@ -2565,39 +2716,30 @@ class MainActivity : AppCompatActivity() {
         onlineResult = result
         updateGameModeDisplay()
         updateClocks()
-        val title = when (result.winner) {
-            null -> R.string.online_draw
-            session.myColor -> R.string.online_you_win
-            else -> R.string.online_you_lose
-        }
-        val reason = when (result.type) {
-            OnlineProtocol.ResultType.CHECKMATE -> R.string.online_reason_checkmate
-            OnlineProtocol.ResultType.STALEMATE -> R.string.online_reason_stalemate
-            OnlineProtocol.ResultType.PERPETUAL_CHECK -> R.string.online_reason_perpetual
-            OnlineProtocol.ResultType.PERPETUAL_CHASE -> R.string.online_reason_perpetual_chase
-            OnlineProtocol.ResultType.REPETITION -> R.string.online_reason_repetition
-            OnlineProtocol.ResultType.RESIGN ->
-                if (result.winner == session.myColor) R.string.online_reason_they_resigned else R.string.online_reason_you_resigned
-            // Written by a newer version: ended, with nothing more this one can say about it.
-            OnlineProtocol.ResultType.UNKNOWN -> R.string.online_reason_unknown
-        }
         // A mate is called by its traditional name when it has one, read from the board, which
         // holds the mating move by now (MatePatterns); otherwise 将死, as for any other mate.
-        val message = (if (result.type == OnlineProtocol.ResultType.CHECKMATE) gameController.matePattern() else null)
-            ?.let { getString(NameText.mate(it)) } ?: getString(reason)
+        val me = session.myColor
+        val pattern = if (result.type == OnlineProtocol.ResultType.CHECKMATE) gameController.matePattern() else null
         if (!dialog) {
-            Snackbar.make(boardView, message, Snackbar.LENGTH_LONG).show()
+            Snackbar.make(boardView, EndingText.onlineReason(result, me, pattern), Snackbar.LENGTH_LONG).show()
             return
         }
-        val builder = AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(title)
-            .setMessage(message)
-            .setPositiveButton(R.string.online_leave) { _, _ -> leaveOnline(finishedBefore = true) }
-            .setNeutralButton(R.string.close, null)
-        if (gameController.getMoveHistory().isNotEmpty()) {
-            builder.setNegativeButton(R.string.review_game) { _, _ -> startReview() }
+        // The end of the game (showEnding), with the dialog's buttons: close, review, leave the room.
+        val reviewable = gameController.getMoveHistory().isNotEmpty()
+        showEnding {
+            EndingOverlay.Spec(
+                mood = EndingText.mood(result.winner, me),
+                name = pattern?.let { getString(NameText.mate(it)) },
+                title = EndingText.bare(getString(EndingText.onlineTitle(result.winner, me))),
+                reason = getString(EndingText.onlineReason(result, me, pattern)),
+                extra = null,
+                buttons = listOfNotNull(
+                    EndingOverlay.Button(getString(R.string.close)) { closeEnding() },
+                    if (reviewable) endingButton(R.string.review_game) { startReview() } else null,
+                    endingButton(R.string.online_leave) { leaveOnline(finishedBefore = true) }
+                )
+            )
         }
-        onlineResultDialog = builder.show()
     }
 
     private fun toast(resId: Int) {
@@ -2609,6 +2751,7 @@ class MainActivity : AppCompatActivity() {
         // The room stays; the next start goes back to it (OnlineStore).
         onlineSession?.let { it.listener = null; it.stop() }
         reviewCardDialog?.dismiss()
+        dismissEnding()
         stopThinkingAnimation()
         gameController.destroy()
         audioManager.release()
@@ -2638,6 +2781,72 @@ internal object GameOverText {
         GameController.GameResult.RepetitionDraw -> R.string.online_reason_repetition
         is GameController.GameResult.Resignation -> R.string.online_reason_you_resigned
     }
+}
+
+/**
+ * What the end of a game says, and under which sky ([EndingMood]), for EndingOverlay: string
+ * resources and moods, apart from the activity so the tests can check them for every ending.
+ * The title says who won (won, lost or drawn for the one human side; otherwise the winning side,
+ * or a draw); the reason under it says how, a mate by its traditional name when it has one.
+ */
+internal object EndingText {
+    /**
+     * Won, lost or drawn, for [player], the one human side; with no side the player's (two
+     * players at one phone, two AIs) a game won is shown as won, whoever won it. [winner] is null
+     * for a draw.
+     */
+    fun mood(winner: PieceColor?, player: PieceColor?): EndingMood = when {
+        winner == null -> EndingMood.DRAW
+        player == null || winner == player -> EndingMood.WIN
+        else -> EndingMood.LOSS
+    }
+
+    /**
+     * The title of a game on this phone. Against the AI, won, lost or drawn for [player]
+     * (GameOverText.title); with no side the player's ([player] null), the winning side
+     * ([R.string.wins_short], to be given the winner's name, "红方获胜") or a draw.
+     */
+    fun title(result: GameController.GameResult, player: PieceColor?): Int = when {
+        player != null -> GameOverText.title(result, player)
+        result.winner == null -> R.string.draw_short
+        else -> R.string.wins_short
+    }
+
+    /** How a game on this phone ended: a mate by its name ([pattern]) when it has one, as GameOverText.reason otherwise. */
+    fun reason(result: GameController.GameResult, pattern: MatePattern?): Int =
+        mate(result, pattern)?.let { NameText.mate(it) } ?: GameOverText.reason(result)
+
+    /** The mate's name to play before the result: [pattern], when [result] is a mate. */
+    fun mate(result: GameController.GameResult, pattern: MatePattern?): MatePattern? =
+        pattern?.takeIf { result is GameController.GameResult.Checkmate }
+
+    /** An online game's title for the player on [me]: won, lost or drawn by the room's result. */
+    fun onlineTitle(winner: PieceColor?, me: PieceColor): Int = when (winner) {
+        null -> R.string.online_draw
+        me -> R.string.online_you_win
+        else -> R.string.online_you_lose
+    }
+
+    /** How an online game ended, for the player on [me]; a mate by its name ([pattern]) when it has one. */
+    fun onlineReason(result: OnlineProtocol.WireResult, me: PieceColor, pattern: MatePattern?): Int = when (result.type) {
+        OnlineProtocol.ResultType.CHECKMATE -> pattern?.let { NameText.mate(it) } ?: R.string.online_reason_checkmate
+        OnlineProtocol.ResultType.STALEMATE -> R.string.online_reason_stalemate
+        OnlineProtocol.ResultType.PERPETUAL_CHECK -> R.string.online_reason_perpetual
+        OnlineProtocol.ResultType.PERPETUAL_CHASE -> R.string.online_reason_perpetual_chase
+        OnlineProtocol.ResultType.REPETITION -> R.string.online_reason_repetition
+        OnlineProtocol.ResultType.RESIGN ->
+            if (result.winner == me) R.string.online_reason_they_resigned else R.string.online_reason_you_resigned
+        // Written by a newer version: ended, with nothing more this one can say about it.
+        OnlineProtocol.ResultType.UNKNOWN -> R.string.online_reason_unknown
+    }
+
+    /** An endgame study: solved under the win's sky, not solved under the loss's. */
+    fun studyMood(solved: Boolean): EndingMood = if (solved) EndingMood.WIN else EndingMood.LOSS
+
+    fun studyTitle(solved: Boolean): Int = if (solved) R.string.endgame_solved_title else R.string.endgame_failed_title
+
+    /** A title as set over the sky: without the dialog's closing exclamation mark (你赢了！), as designed. */
+    fun bare(title: String): String = title.trim().trimEnd('!', '！').trimEnd()
 }
 
 /**

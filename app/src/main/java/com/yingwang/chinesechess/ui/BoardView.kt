@@ -236,6 +236,15 @@ class BoardView @JvmOverloads constructor(
     private var cellSize = 0f
     private var offsetX = 0f
     private var offsetY = 0f
+
+    /**
+     * Where the grid is, for what is laid over the board from outside it (the end of a game,
+     * EndingOverlay): the y of the top rank of points in this view, and the size of a cell.
+     * Zero before the first layout.
+     */
+    val topRankY: Float get() = offsetY
+    val cell: Float get() = cellSize
+
     private var lastMove: Move? = null
     /** A move the player is being shown (the better move in a review), drawn as an arrow. */
     private var suggestion: Move? = null
