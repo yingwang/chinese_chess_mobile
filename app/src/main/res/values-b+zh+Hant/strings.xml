@@ -61,8 +61,6 @@
     <string name="review_game">复盘</string>
     <string name="analysis_title">形势走势</string>
     <string name="analysis_unavailable">引擎没有启动，暂时无法分析</string>
-    <string name="show_eval">显示形势分</string>
-    <string name="hide_eval">隐藏形势分</string>
     <string name="review_move">第%1$d回合 %2$s走%3$s</string>
     <string name="review_tag_mistake">失误</string>
     <string name="review_tag_blunder">败着</string>
@@ -153,17 +151,23 @@
     <string name="cancel">取消</string>
     <string name="undo_confirm_title">确认悔棋</string>
     <string name="undo_confirm_message">确定要悔棋吗？</string>
-    <string name="mode_select_title">选择游戏模式</string>
     <string name="abandon_title">放弃这一局？</string>
     <string name="abandon_message">当前棋局还没下完，开新局会结束它。</string>
     <string name="abandon_challenge_loss">挑战局中途放弃记一负。</string>
     <string name="abandon_confirm">开新局</string>
-    <string name="play_red_vs_ai">我执红先手 vs AI</string>
-    <string name="play_black_vs_ai">我执黑后手 vs AI</string>
-    <string name="two_players">双人对战</string>
-    <string name="watch_ai">AI vs AI (观战)</string>
+    <string name="play_red_vs_ai">执红先手</string>
+    <string name="play_black_vs_ai">执黑后手</string>
+    <string name="two_players">双人对弈</string>
+    <string name="watch_ai">电脑对电脑</string>
     <string name="endgame_practice">残局练习</string>
-    <string name="endgame_item">%1$s%2$d步杀 · %3$s</string>
+    <!-- What each kind of game is, on the right of its card in New game. -->
+    <string name="vs_ai_value">对电脑</string>
+    <string name="two_players_value">同一台手机</string>
+    <string name="watch_ai_value">观战</string>
+    <string name="endgame_practice_value">古谱 %1$d 局</string>
+    <string name="online_play_value">房间码</string>
+    <!-- A study's card in the list: its mate on the right, ✓ before it once solved. -->
+    <string name="endgame_mate_in">%1$d步杀</string>
     <string name="endgame_source">出自%1$s</string>
     <string name="endgame_select_progress">残局练习（已解 %1$d / %2$d）</string>
     <string name="endgame_goal">红先%1$d步杀 · 还剩%2$d步</string>
@@ -176,10 +180,15 @@
     <string name="endgame_solution">看答案</string>
     <string name="endgame_solution_note">用下方的「下一步」一步步看答案，退出后可以自己再解一遍。</string>
     <string name="endgame_select_title">选择残局</string>
-    <string name="difficulty_title">选择 AI 难度</string>
+    <string name="difficulty_title">电脑难度</string>
     <string name="difficulty_first_title">你下象棋的水平？</string>
     <string name="challenge_mode">挑战模式</string>
-    <string name="challenge_mode_note">计入积分，不能提示和悔棋。关掉就是练习模式，可以随时提示、悔棋，不影响积分。</string>
+    <string name="challenge_mode_note">挑战局计入积分，不能提示和悔棋；关掉就是练习，可以随时提示、悔棋，不影响积分。</string>
+    <!-- The small ? after 挑战模式, read out by a screen reader; it opens challenge_mode_note. -->
+    <string name="challenge_mode_help">挑战模式说明</string>
+    <string name="start_game">开始</string>
+    <!-- A level's card read out: its name, and the longer line on who it suits (difficulty_notes). -->
+    <string name="level_description">%1$s：%2$s</string>
     <string name="challenge_no_hint">挑战模式不能提示</string>
     <string name="challenge_no_undo">挑战模式不能悔棋</string>
     <string name="mode_challenge">挑战 · %1$s</string>
@@ -195,11 +204,20 @@
     <string name="replay_at_start">已到第一步</string>
     <string name="replay_exited">已退出回放</string>
     <string name="replay_none">没有可回放的棋谱</string>
-    <string name="mute">静音</string>
-    <string name="unmute">取消静音</string>
     <string name="export">导出棋谱</string>
     <string name="my_stats">战绩</string>
     <string name="leaderboard">排行榜</string>
+    <!-- On the right of More's cards: what Review holds, and the sound as it is. -->
+    <string name="more_review_value">评测 · 回放</string>
+    <string name="more_sound_on">音效 开</string>
+    <string name="more_sound_off">音效 关</string>
+    <!-- Settings' cards: the name on the left, the setting as it is on the right. -->
+    <string name="sound_setting">音效</string>
+    <string name="eval_setting">形势分</string>
+    <string name="value_on">开</string>
+    <string name="value_off">关</string>
+    <string name="value_shown">显示</string>
+    <string name="value_hidden">隐藏</string>
     <string name="leaderboard_sign_in_failed">登录 Google Play 游戏后才能看排行榜</string>
     <string name="leaderboard_unavailable">排行榜暂时打不开</string>
     <string name="about">关于</string>
@@ -225,6 +243,17 @@
         <item>接近职业水平</item>
         <item>极难取胜</item>
         <item>引擎全力，超越人类</item>
+    </string-array>
+    <!-- The same, short, on the right of each level's card. -->
+    <string-array name="difficulty_notes_short">
+        <item>常常失误</item>
+        <item>偶有失误</item>
+        <item>不再送子</item>
+        <item>有一定功底</item>
+        <item>业余高手</item>
+        <item>接近职业</item>
+        <item>极难取胜</item>
+        <item>引擎全力</item>
     </string-array>
     <string-array name="difficulty_short">
         <item>新手</item>

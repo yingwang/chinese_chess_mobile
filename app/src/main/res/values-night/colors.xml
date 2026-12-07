@@ -78,4 +78,32 @@
     <color name="review_good">#7FE3CD</color>
     <color name="review_mistake">#E0B062</color>
     <color name="review_blunder">#D98B62</color>
+
+    <!-- The sheets, 墨玉夜山: the review card's ink jade for the panel and the cards, values and
+         the chosen fill in jade lightened for the dark, and a light help bubble. -->
+    <color name="sheet_scrim">#8C0B0D10</color>
+    <color name="sheet_bg">@color/review_card_bottom</color>
+    <color name="sheet_grip">#3A4147</color>
+    <color name="sheet_title">@color/review_card_text</color>
+    <color name="sheet_card">@color/review_card_top</color>
+    <color name="sheet_card_ripple">#2EFFFFFF</color>
+    <color name="sheet_name">@color/review_card_text</color>
+    <color name="sheet_value">@color/review_good</color>
+    <color name="sheet_note">@color/review_name</color>
+    <color name="sheet_chosen_start">#2A8C7B</color>
+    <color name="sheet_chosen_end">#165E57</color>
+    <color name="sheet_on_chosen">#FFFFFF</color>
+    <color name="sheet_on_chosen_note">#D1FFFFFF</color>
+    <color name="sheet_ghost">#2F363B</color>
+    <color name="sheet_ghost_text">#DDE3E0</color>
+    <color name="sheet_go_start">#2E9E89</color>
+    <color name="sheet_go_end">#17675F</color>
+    <color name="sheet_on_go">#FFFFFF</color>
+    <color name="sheet_help_stroke">#5F6E68</color>
+    <color name="sheet_help_text">#9FB2AA</color>
+    <color name="sheet_switch_off">#3A4147</color>
+    <color name="sheet_switch_on">@color/sheet_go_start</color>
+    <color name="sheet_switch_thumb">#E7E9E6</color>
+    <color name="sheet_bubble">#E3E8E5</color>
+    <color name="sheet_bubble_text">@color/review_card_bottom</color>
 </resources>

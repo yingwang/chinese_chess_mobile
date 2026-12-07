@@ -61,8 +61,6 @@
     <string name="review_game">Review</string>
     <string name="analysis_title">How the game went</string>
     <string name="analysis_unavailable">The engine isn\'t running, so the game can\'t be analysed</string>
-    <string name="show_eval">Show evaluation</string>
-    <string name="hide_eval">Hide evaluation</string>
     <string name="review_move">Move %1$d: %2$s plays %3$s</string>
     <string name="review_tag_mistake">Mistake</string>
     <string name="review_tag_blunder">Blunder</string>
@@ -154,17 +152,23 @@
     <string name="cancel">Cancel</string>
     <string name="undo_confirm_title">Take back</string>
     <string name="undo_confirm_message">Take back your last move?</string>
-    <string name="mode_select_title">Choose a game</string>
     <string name="abandon_title">Give up this game?</string>
     <string name="abandon_message">The game on the board isn\'t finished. Starting a new one ends it.</string>
     <string name="abandon_challenge_loss">A challenge game given up counts as a loss.</string>
     <string name="abandon_confirm">New game</string>
-    <string name="play_red_vs_ai">Play red, move first, vs AI</string>
-    <string name="play_black_vs_ai">Play black, move second, vs AI</string>
+    <string name="play_red_vs_ai">Play red, move first</string>
+    <string name="play_black_vs_ai">Play black, move second</string>
     <string name="two_players">Two players</string>
-    <string name="watch_ai">AI vs AI (watch)</string>
+    <string name="watch_ai">AI vs AI</string>
     <string name="endgame_practice">Endgame practice</string>
-    <string name="endgame_item">%1$sMate in %2$d · %3$s</string>
+    <!-- What each kind of game is, on the right of its card in New game. -->
+    <string name="vs_ai_value">vs AI</string>
+    <string name="two_players_value">One phone</string>
+    <string name="watch_ai_value">Watch</string>
+    <string name="endgame_practice_value">%1$d classic studies</string>
+    <string name="online_play_value">Room code</string>
+    <!-- A study's card in the list: its mate on the right, ✓ before it once solved. -->
+    <string name="endgame_mate_in">Mate in %1$d</string>
     <string name="endgame_source">From %1$s</string>
     <string name="endgame_select_progress">Endgames (%1$d of %2$d solved)</string>
     <string name="endgame_goal">Red mates in %1$d · %2$d left</string>
@@ -180,7 +184,12 @@
     <string name="difficulty_title">AI level</string>
     <string name="difficulty_first_title">How well do you play?</string>
     <string name="challenge_mode">Challenge mode</string>
-    <string name="challenge_mode_note">Counts towards your rating; no hints or take-backs. Off is practice: hints and take-backs whenever you like, rating untouched.</string>
+    <string name="challenge_mode_note">Challenge games count towards your rating, with no hints or take-backs. Off is practice: hints and take-backs whenever you like, rating untouched.</string>
+    <!-- The small ? after Challenge mode, read out by a screen reader; it opens challenge_mode_note. -->
+    <string name="challenge_mode_help">About challenge mode</string>
+    <string name="start_game">Start</string>
+    <!-- A level's card read out: its name, and the longer line on who it suits (difficulty_notes). -->
+    <string name="level_description">%1$s: %2$s</string>
     <string name="challenge_no_hint">No hints in challenge mode</string>
     <string name="challenge_no_undo">No take-backs in challenge mode</string>
     <string name="mode_challenge">Challenge · %1$s</string>
@@ -196,11 +205,20 @@
     <string name="replay_at_start">At the first move</string>
     <string name="replay_exited">Replay closed</string>
     <string name="replay_none">No moves to replay</string>
-    <string name="mute">Sound off</string>
-    <string name="unmute">Sound on</string>
     <string name="export">Export moves</string>
     <string name="my_stats">My record</string>
     <string name="leaderboard">Leaderboard</string>
+    <!-- On the right of More's cards: what Review holds, and the sound as it is. -->
+    <string name="more_review_value">Score · replay</string>
+    <string name="more_sound_on">Sound on</string>
+    <string name="more_sound_off">Sound off</string>
+    <!-- Settings' cards: the name on the left, the setting as it is on the right. -->
+    <string name="sound_setting">Sound</string>
+    <string name="eval_setting">Evaluation</string>
+    <string name="value_on">On</string>
+    <string name="value_off">Off</string>
+    <string name="value_shown">Shown</string>
+    <string name="value_hidden">Hidden</string>
     <string name="leaderboard_sign_in_failed">Sign in to Google Play Games to see the leaderboard</string>
     <string name="leaderboard_unavailable">The leaderboard can\'t be opened right now</string>
     <string name="about">About</string>
@@ -226,6 +244,17 @@
         <item>Close to professional</item>
         <item>Very hard to beat</item>
         <item>The engine at full strength, beyond any human</item>
+    </string-array>
+    <!-- The same, short, on the right of each level's card. -->
+    <string-array name="difficulty_notes_short">
+        <item>Often slips</item>
+        <item>Slips now and then</item>
+        <item>No free pieces</item>
+        <item>A solid club player</item>
+        <item>A strong amateur</item>
+        <item>Close to pro</item>
+        <item>Very hard to beat</item>
+        <item>Full strength</item>
     </string-array>
     <string-array name="difficulty_short">
         <item>Novice</item>

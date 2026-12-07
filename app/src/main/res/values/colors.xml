@@ -78,4 +78,33 @@
     <color name="review_good">#14746E</color>
     <color name="review_mistake">#B7832B</color>
     <color name="review_blunder">#A0522D</color>
+
+    <!-- The sheets (ui/ChessSheet), 乙 · 圆角卡片 in 青玉: a paper panel over a dim, a white
+         card for each item, its value in jade, the chosen one filled with jade; the dark help
+         bubble of the ? mark. -->
+    <color name="sheet_scrim">#5C121C18</color>
+    <color name="sheet_bg">@color/review_card_bottom</color>
+    <color name="sheet_grip">#D3CCBB</color>
+    <color name="sheet_title">#2C4A42</color>
+    <color name="sheet_card">#FFFDF8</color>
+    <color name="sheet_card_ripple">#2214746E</color>
+    <color name="sheet_name">#262C2A</color>
+    <color name="sheet_value">@color/review_good</color>
+    <color name="sheet_note">#7C8A84</color>
+    <color name="sheet_chosen_start">#2F8F7F</color>
+    <color name="sheet_chosen_end">#17665D</color>
+    <color name="sheet_on_chosen">#FFFFFF</color>
+    <color name="sheet_on_chosen_note">#D1FFFFFF</color>
+    <color name="sheet_ghost">#E5DFD0</color>
+    <color name="sheet_ghost_text">#3A4844</color>
+    <color name="sheet_go_start">#36B79F</color>
+    <color name="sheet_go_end">@color/review_ring_end</color>
+    <color name="sheet_on_go">#FFFFFF</color>
+    <color name="sheet_help_stroke">#9DB0A8</color>
+    <color name="sheet_help_text">#6F8A81</color>
+    <color name="sheet_switch_off">#D9D3C4</color>
+    <color name="sheet_switch_on">@color/sheet_chosen_start</color>
+    <color name="sheet_switch_thumb">#FFFFFF</color>
+    <color name="sheet_bubble">#2B3532</color>
+    <color name="sheet_bubble_text">#F1EDE3</color>
 </resources>

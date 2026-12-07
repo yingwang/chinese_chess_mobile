@@ -5,7 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.6.3] - 2026-12-07
+## [2.6.4] - 2026-12-07
+
+### Changed
+- Every list opens as a sheet that rises from the bottom, in the style chosen for all the owner's apps (乙 · 圆角卡片, no dots, no icons): a paper panel with rounded top corners and a grip over a dimmed screen, its title in Jade Chess Kai, and one rounded white card for each item, the name on the left and, where the app knows it, its value on the right in jade. A chosen item is its whole card filled with jade, in white. A tap on the dim, Back, or the grip and title pulled down close it. By night the panel and cards are the review card's ink jade. The text follows the system's font size, every card is at least 44 dp high, and a list taller than the screen scrolls under its title (`ui/ChessSheet.kt`, the `sheet_*` colours in both palettes)
+- More: 新游戏 shows the game on the board (人机 · 新手, 挑战 · 中级, 双人, 联机 · room...), 复盘 what it holds (评测 · 回放; nothing while an online game is played, when it holds only the export), 战绩 排行榜, and 设置 the sound (音效 开 or 关). Resign is still there during an online game
+- New game (titled 新游戏): 执红先手 and 执黑后手 against the computer, 双人对弈 on one phone, 电脑对电脑 to watch, 残局练习 with the number of studies from the old manuals (古谱 30 局), and 和朋友联机 by room code
+- The level (titled 电脑难度): eight cards with a few words each on the right (常常失误 ... 引擎全力), the chosen one filled; under them 挑战模式 with its switch, and its explanation is no longer printed under it: a small ? after the name opens it in a bubble, and any tap closes it. The buttons are 取消 and 开始. A screen reader still reads each level's longer line
+- 复盘 and 设置 open as sheets too: 本局评测 shows the review card's total once the game has been reviewed; 音效 开/关, 形势分 显示/隐藏, the theme by name and the version are on the right of Settings' cards, which change the same things as before. The theme picker, playing a friend (create or join), the side to play and the endgame studies (each with its book under its name and its mate on the right, ✓ once solved) are sheets as well; dialogs that ask or tell something are unchanged
+- 本局评测 is shown whenever a game with a review is opened in 复盘: as soon as the review is done, for a game still being played as for a finished one, and every time the review or the replay of a reviewed game is opened again, not only once when a finished game's review comes in. It still waits for the end of a game to be closed, and a tap or Back still closes it
+- Jade Chess Kai carries the 24 characters more that the sheets' titles need, from the same LXGW WenKai 1.522; the glyphs it had are unchanged
+
+### Fixed
+- The preview build is called 象棋 预览 on a Chinese phone too; since 2.6.2 it showed the store app's name there
+
 
 ### Changed
 - The launcher icon is the store's: an ivory 帥 on a jade ground with ink-wash hills

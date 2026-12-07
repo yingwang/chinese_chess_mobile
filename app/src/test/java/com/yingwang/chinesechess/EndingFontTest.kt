@@ -11,8 +11,9 @@ import javax.xml.parsers.DocumentBuilderFactory
 /**
  * Everything the end of a game (EndingOverlay) draws in Jade Chess Kai has its glyphs in the
  * font: the mates' names, the titles, the reasons, the studies' messages with every study's
- * name, and the dock's buttons, in every language. The font is a subset of LXGW WenKai; a
- * character left out of it would be drawn in the system's font in the middle of the Kai.
+ * name, and the dock's buttons, in every language; so do the sheets' titles (ui/ChessSheet).
+ * The font is a subset of LXGW WenKai; a character left out of it would be drawn in the
+ * system's font in the middle of the Kai.
  */
 class EndingFontTest {
 
@@ -25,7 +26,11 @@ class EndingFontTest {
         "online_reason_checkmate", "online_reason_stalemate", "online_reason_perpetual", "online_reason_perpetual_chase",
         "online_reason_repetition", "online_reason_you_resigned", "online_reason_they_resigned", "online_reason_unknown",
         "endgame_solved_message", "endgame_failed_message",
-        "close", "review_game", "play_again", "online_leave", "endgame_next", "endgame_retry", "endgame_solution"
+        "close", "review_game", "play_again", "online_leave", "endgame_next", "endgame_retry", "endgame_solution",
+        // The titles of the sheets (MainActivity: More, New game, the level, Review, Settings,
+        // the theme, playing a friend, the side, the studies).
+        "more", "new_game", "difficulty_title", "difficulty_first_title", "menu_settings", "theme_title",
+        "online_play", "online_pick_side", "endgame_select_progress"
     )
 
     private fun strings(folder: String): Map<String, String> {

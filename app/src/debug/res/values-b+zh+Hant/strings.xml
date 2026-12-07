@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The preview's name on a Chinese phone: Chinese is in values-zh now, whose app_name (中国象棋)
+     would otherwise win over values/ here. The Traditional Chinese copy is the same. -->
+<resources>
+    <string name="app_name">象棋 预览</string>
+</resources>

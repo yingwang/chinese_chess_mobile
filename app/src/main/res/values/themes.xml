@@ -47,6 +47,20 @@
         <item name="android:windowBackground">@android:color/transparent</item>
     </style>
 
+    <!-- The sheets (ui/ChessSheet): a window over the whole screen, the system bars included,
+         with nothing of its own; the sheet draws its dim and slides itself in and out. -->
+    <style name="ChessSheetDialog" parent="ThemeOverlay.MaterialComponents">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
     <style name="ChessDialogTitle" parent="TextAppearance.AppCompat.Title">
         <item name="android:textColor">@color/chess_dialog_title</item>
         <item name="android:textSize">20sp</item>

@@ -6,7 +6,6 @@ import android.animation.ValueAnimator
 import android.app.Dialog
 import android.content.Intent
 import android.content.res.Configuration
-import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.RectF
@@ -15,20 +14,15 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.text.SpannableStringBuilder
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ListAdapter
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -39,7 +33,6 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.widget.TextViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -48,7 +41,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.snackbar.Snackbar
-import com.google.android.material.switchmaterial.SwitchMaterial
 import com.yingwang.chinesechess.GameController.AIDifficulty
 import com.yingwang.chinesechess.GameController.GameMode
 import com.yingwang.chinesechess.ai.MatePattern
@@ -63,6 +55,7 @@ import com.yingwang.chinesechess.online.OnlineProtocol
 import com.yingwang.chinesechess.online.OnlineSession
 import com.yingwang.chinesechess.online.OnlineStore
 import com.yingwang.chinesechess.ui.BoardView
+import com.yingwang.chinesechess.ui.ChessSheet
 import com.yingwang.chinesechess.ui.EndingCue
 import com.yingwang.chinesechess.ui.EndingMood
 import com.yingwang.chinesechess.ui.EndingOverlay
@@ -138,10 +131,6 @@ class MainActivity : AppCompatActivity() {
     private var reviewProgress: String? = null
     /** The review card on screen (showReviewCard), opened again after a change of theme. */
     private var reviewCardDialog: Dialog? = null
-    /** The card was asked for (Review → its entry) before the review it needs was done. */
-    private var reviewCardWanted = false
-    /** The review the card was last shown for with the game over: it comes up by itself once. */
-    private var reviewCardShownAtEnd: GameController.Analysis? = null
 
     private lateinit var moveHistoryText: TextView
     private lateinit var moveStrip: View
@@ -335,18 +324,30 @@ class MainActivity : AppCompatActivity() {
         endingSpec?.let { showEnding(animate = false, sound = false, spec = it) }
     }
 
+    /** The appearances to pick from, each with its name: light, dark, as the system is. */
+    private val appearances = listOf(
+        AppCompatDelegate.MODE_NIGHT_NO to R.string.theme_light,
+        AppCompatDelegate.MODE_NIGHT_YES to R.string.theme_dark,
+        AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM to R.string.theme_system
+    )
+
+    /** The name of the appearance set, for Settings' card. */
+    private fun appearanceName(): String {
+        val mode = settings.getInt(KEY_APPEARANCE, DEFAULT_APPEARANCE)
+        return getString((appearances.firstOrNull { it.first == mode } ?: appearances[1]).second)
+    }
+
+    /** The three appearances as cards, the one set filled; a tap sets one and closes the sheet. */
     private fun showThemeDialog() {
-        val modes = intArrayOf(AppCompatDelegate.MODE_NIGHT_NO, AppCompatDelegate.MODE_NIGHT_YES,
-            AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-        val selected = modes.indexOf(settings.getInt(KEY_APPEARANCE, DEFAULT_APPEARANCE)).coerceAtLeast(0)
-        AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(R.string.theme_title)
-            .setSingleChoiceItems(arrayOf(getString(R.string.theme_light), getString(R.string.theme_dark),
-                getString(R.string.theme_system)), selected) { dialog, index ->
-                dialog.dismiss()
-                settings.edit().putInt(KEY_APPEARANCE, modes[index]).apply()
-                delegate.localNightMode = modes[index]
-            }.setNegativeButton(R.string.cancel, null).show()
+        val selected = appearances.indexOfFirst { it.first == settings.getInt(KEY_APPEARANCE, DEFAULT_APPEARANCE) }.coerceAtLeast(0)
+        val sheet = ChessSheet(this, getString(R.string.theme_title))
+        appearances.forEachIndexed { index, (mode, name) ->
+            sheet.action(getString(name)) {
+                settings.edit().putInt(KEY_APPEARANCE, mode).apply()
+                delegate.localNightMode = mode
+            }.setChosen(index == selected)
+        }
+        sheet.show()
     }
 
     private fun initViews() {
@@ -852,8 +853,11 @@ class MainActivity : AppCompatActivity() {
         resources.getStringArray(R.array.difficulty_short)[gameController.getDifficulty().ordinal]
 
     /** Short caption for the header. */
-    private fun modeCaption(): String = when {
-        gameController.isInReplayMode() -> getString(R.string.mode_replay)
+    private fun modeCaption(): String =
+        if (gameController.isInReplayMode()) getString(R.string.mode_replay) else gameCaption()
+
+    /** The game on the board, as the header names it outside a replay; also on More's New game card. */
+    private fun gameCaption(): String = when {
         gameController.isEndgameMode() -> getString(R.string.mode_endgame)
         else -> when (gameController.getGameMode()) {
             GameMode.ONLINE -> getString(R.string.mode_online, onlineSession?.code ?: "")
@@ -1154,9 +1158,9 @@ class MainActivity : AppCompatActivity() {
      * Reviews the game on the board: replay it with the graph of how it went under the board,
      * opening at the player's costliest move (in a study, the one that lost it; [reviewFocus])
      * with the better one drawn. The analysis takes a while, so the replay opens at once, the
-     * panel counts the positions searched and fills in when it is ready. For a finished game
-     * (or when it was asked for) the review card comes up
-     * over it then.
+     * panel counts the positions searched and fills in when it is ready. The review card comes up
+     * over it then, and at once when the game has been reviewed already: it is shown whenever a
+     * reviewed game is opened in review, finished or not, not only once at the end of a game.
      */
     private fun startReview() {
         if (onlineGameLive()) {
@@ -1171,9 +1175,7 @@ class MainActivity : AppCompatActivity() {
         updateGameModeDisplay()
         currentReview()?.let {
             openReviewAt(it)
-            // Reviewed before it ended (a resignation leaves the moves as they were): the card
-            // comes up for the finished game as it does after a review of one.
-            if (gameController.isGameOver() && reviewCardShownAtEnd !== it) showReviewCard()
+            showReviewCard()
             return
         }
         val moves = gameController.getMoveHistory().toList()
@@ -1195,7 +1197,6 @@ class MainActivity : AppCompatActivity() {
                     reviewRunning = false
                     reviewProgress = null
                     if (analysis == null) {
-                        reviewCardWanted = false
                         Snackbar.make(boardView, R.string.analysis_unavailable, Snackbar.LENGTH_LONG).show()
                         updateReplayBar()
                         return@runOnUiThread
@@ -1211,10 +1212,8 @@ class MainActivity : AppCompatActivity() {
                         gameController.getReplayIndex()
                     )
                     if (gameController.isInReplayMode() && currentReview() != null) openReviewAt(analysis) else updateReplayBar()
-                    if (reviewCardWanted || gameController.isGameOver()) {
-                        reviewCardWanted = false
-                        showReviewCard()
-                    }
+                    // The card comes up with the results, over the review it sums up.
+                    if (gameController.isInReplayMode()) showReviewCard()
                 }
             }
         )
@@ -1225,18 +1224,16 @@ class MainActivity : AppCompatActivity() {
         if (reviewRunning) gameController.cancelAnalysis()
         reviewRunning = false
         reviewProgress = null
-        reviewCardWanted = false
         cancelDeepLook()
     }
 
     /**
      * A new game is never the reviewed one, even with the same moves (a study solved the same
-     * way again): its review, and the card that comes up once at its end, are its own.
+     * way again): its review, and its card, are its own.
      */
     private fun forgetReview() {
         review = null
         reviewedMoves = null
-        reviewCardShownAtEnd = null
         reviewCardAfterEnding = false
         deepLooks.clear()
         deepLooksTried.clear()
@@ -1244,7 +1241,8 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Review → 本局评测: the card for the game on the board, at once when it has been reviewed,
-     * otherwise when the review started here (or the one already running) is done.
+     * otherwise when the review started here (or the one already running) is done, as it comes
+     * up after any review (startReview).
      */
     private fun openReviewCard() {
         if (onlineGameLive()) {
@@ -1259,7 +1257,6 @@ class MainActivity : AppCompatActivity() {
             showReviewCard()
             return
         }
-        reviewCardWanted = true
         if (!reviewRunning) startReview()
     }
 
@@ -1279,7 +1276,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val card = reviewCard(analysis, player)
-        if (gameController.isGameOver()) reviewCardShownAtEnd = analysis
         val view = ReviewCardView(this).apply {
             show(card, reviewCardSubtitle(player, gameController.getMoveHistory().size))
         }
@@ -1639,65 +1635,58 @@ class MainActivity : AppCompatActivity() {
         updateStatus()
     }
 
+    /**
+     * New game: a card for each kind of game, what it is on the right (against the computer, one
+     * phone, watching, the studies, a room code).
+     */
     private fun showNewGameDialog() {
-        val modes = arrayOf(
-            getString(R.string.play_red_vs_ai),
-            getString(R.string.play_black_vs_ai),
-            getString(R.string.two_players),
-            getString(R.string.watch_ai),
-            getString(R.string.endgame_practice),
-            getString(R.string.online_play)
-        )
-
-        AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(R.string.mode_select_title)
-            .setAdapter(styledListAdapter(modes)) { _, which ->
-                when (which) {
-                    // The mode and side go to the level dialog and are set on the new game there,
-                    // once a level is confirmed: set here, they changed the game on the board,
-                    // which went on with the wrong sides when that dialog was cancelled.
-                    0 -> showDifficultyDialog(GameMode.PLAYER_VS_AI, PieceColor.BLACK)
-                    1 -> showDifficultyDialog(GameMode.PLAYER_VS_AI, PieceColor.RED)
-                    2 -> beginNewGame {
-                        // The game given up for this one is not picked up again at the next launch.
-                        gameController.deleteSavedGame(this)
-                        gameController.setGameMode(GameMode.PLAYER_VS_PLAYER)
-                        gameController.startNewGame()
-                    }
-                    3 -> showDifficultyDialog(GameMode.AI_VS_AI, PieceColor.BLACK)
-                    4 -> showEndgameDialog()
-                    // The game on the board was given up before this list opened.
-                    5 -> showOnlineMenu(confirmed = true)
-                }
+        val sheet = ChessSheet(this, getString(R.string.new_game))
+        // The mode and side go to the level sheet and are set on the new game there, once a level
+        // is confirmed: set here, they changed the game on the board, which went on with the wrong
+        // sides when that dialog was cancelled.
+        sheet.action(getString(R.string.play_red_vs_ai), getString(R.string.vs_ai_value)) {
+            showDifficultyDialog(GameMode.PLAYER_VS_AI, PieceColor.BLACK)
+        }
+        sheet.action(getString(R.string.play_black_vs_ai), getString(R.string.vs_ai_value)) {
+            showDifficultyDialog(GameMode.PLAYER_VS_AI, PieceColor.RED)
+        }
+        sheet.action(getString(R.string.two_players), getString(R.string.two_players_value)) {
+            beginNewGame {
+                // The game given up for this one is not picked up again at the next launch.
+                gameController.deleteSavedGame(this)
+                gameController.setGameMode(GameMode.PLAYER_VS_PLAYER)
+                gameController.startNewGame()
             }
-            .show()
+        }
+        sheet.action(getString(R.string.watch_ai), getString(R.string.watch_ai_value)) {
+            showDifficultyDialog(GameMode.AI_VS_AI, PieceColor.BLACK)
+        }
+        sheet.action(getString(R.string.endgame_practice),
+            getString(R.string.endgame_practice_value, EndgameStudies.all(this).size)) { showEndgameDialog() }
+        // The game on the board was given up before this list opened.
+        sheet.action(getString(R.string.online_play), getString(R.string.online_play_value)) { showOnlineMenu(confirmed = true) }
+        sheet.show()
     }
 
-    /** The studies by length of mate, each marked once solved, with the book it comes from. */
+    /**
+     * The studies by length of mate: each a card with its name and the book it comes from, its
+     * mate on the right, with a ✓ once solved.
+     */
     private fun showEndgameDialog() {
         val studies = EndgameStudies.all(this)
         val solved = EndgameStudies.solved(this)
-        val items = studies.map { study ->
-            SpannableStringBuilder(
-                getString(R.string.endgame_item, if (study.id in solved) "✓ " else "", study.mateIn, study.name)
-            ).apply {
-                if (study.source.isNotEmpty()) {
-                    append("\n")
-                    val start = length
-                    append(getString(R.string.endgame_source, study.source))
-                    setSpan(RelativeSizeSpan(0.8f), start, length, 0)
-                    setSpan(
-                        ForegroundColorSpan(ContextCompat.getColor(this@MainActivity, R.color.chess_text_secondary)),
-                        start, length, 0
-                    )
-                }
-            }
-        }.toTypedArray<CharSequence>()
-
-        AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(getString(R.string.endgame_select_progress, solved.count { id -> studies.any { it.id == id } }, studies.size))
-            .setItems(items) { _, which -> startStudy(studies[which]) }
-            .show()
+        val sheet = ChessSheet(
+            this, getString(R.string.endgame_select_progress, solved.count { id -> studies.any { it.id == id } }, studies.size)
+        )
+        for (study in studies) {
+            val mate = getString(R.string.endgame_mate_in, study.mateIn)
+            sheet.action(
+                study.name,
+                if (study.id in solved) "✓ $mate" else mate,
+                study.source.takeIf { it.isNotEmpty() }?.let { getString(R.string.endgame_source, it) }
+            ) { startStudy(study) }
+        }
+        sheet.show()
     }
 
     private fun startStudy(study: EndgameStudy) {
@@ -1836,10 +1825,11 @@ class MainActivity : AppCompatActivity() {
         challengeGame() && gameController.getGameMode() == GameMode.PLAYER_VS_AI && !gameController.isEndgameMode()
 
     /**
-     * Picks a level (each with a line on who it suits) and practice or challenge, rebuilds the
+     * Picks a level (each a card with a few words on how it plays, the chosen one filled) and
+     * practice or challenge (a switch, with a ? that opens what the two mean), rebuilds the
      * controller with them and starts a fresh game in [mode], the AI playing [aiColor]. Nothing
-     * changes until the level is confirmed: cancelled, the game on the board goes on as it was.
-     * On the first launch the same dialog asks the player's level; leaving it keeps 初级.
+     * changes until Start: cancelled, the game on the board goes on as it was. On the first
+     * launch the same sheet asks the player's level; leaving it keeps 初级.
      */
     private fun showDifficultyDialog(
         mode: GameMode = gameController.getGameMode(),
@@ -1847,151 +1837,121 @@ class MainActivity : AppCompatActivity() {
         firstRun: Boolean = false
     ) {
         val names = resources.getStringArray(R.array.difficulty_short)
-        val notes = resources.getStringArray(R.array.difficulty_notes)
-        val items = names.indices.map { i ->
-            SpannableStringBuilder(names[i]).apply {
-                append("\n")
-                val start = length
-                append(notes[i])
-                setSpan(RelativeSizeSpan(0.8f), start, length, 0)
-                setSpan(
-                    ForegroundColorSpan(ContextCompat.getColor(this@MainActivity, R.color.chess_text_secondary)),
-                    start, length, 0
-                )
-            }
-        }.toTypedArray<CharSequence>()
+        val notes = resources.getStringArray(R.array.difficulty_notes_short)
+        // The longer line on who each level suits, for a screen reader.
+        val described = resources.getStringArray(R.array.difficulty_notes)
         var chosen = (preferredDifficulty() ?: gameController.getDifficulty()).ordinal
 
-        val dp = resources.displayMetrics.density
-        val challengeSwitch = SwitchMaterial(this).apply {
-            setText(R.string.challenge_mode)
-            isChecked = challengeMode
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.chess_text))
-            // The default off state is a dark thumb on a dark track, nearly invisible on
-            // this panel; give both states colours that read on it.
-            val checked = intArrayOf(android.R.attr.state_checked)
-            val accent = ContextCompat.getColor(this@MainActivity, R.color.chess_accent)
-            val secondary = ContextCompat.getColor(this@MainActivity, R.color.chess_text_secondary)
-            thumbTintList = ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(accent, secondary))
-            trackTintList = ColorStateList(
-                arrayOf(checked, intArrayOf()),
-                intArrayOf(ColorUtils.setAlphaComponent(accent, 110), ColorUtils.setAlphaComponent(secondary, 90))
-            )
-        }
-        val challengeNote = TextView(this).apply {
-            setText(R.string.challenge_mode_note)
-            textSize = 12f
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.chess_text_secondary))
-        }
-        val footer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((24 * dp).toInt(), (4 * dp).toInt(), (24 * dp).toInt(), 0)
-            addView(challengeSwitch)
-            addView(challengeNote)
-        }
-
-        AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(if (firstRun) R.string.difficulty_first_title else R.string.difficulty_title)
-            .setSingleChoiceItems(items, chosen) { _, which -> chosen = which }
-            .setView(footer)
-            .setPositiveButton(R.string.ok) { _, _ ->
-                val difficulty = AIDifficulty.values()[chosen]
-                settings.edit()
-                    .putString(KEY_DIFFICULTY, difficulty.name)
-                    .putBoolean(KEY_CHALLENGE, challengeSwitch.isChecked)
-                    .apply()
-
-                beginNewGame {
-                    // A fresh game replaces the one on the board, which is not picked up again at the
-                    // next launch (nor, its setting changed, resumed as the other kind of game).
-                    gameController.deleteSavedGame(this@MainActivity)
-                    gameController.destroy()
-                    gameController = GameController(this@MainActivity, difficulty, audioManager)
-                    setupGameControllerCallbacks()
-
-                    gameController.setGameMode(mode, aiColor)
-                    gameController.startNewGame()
-                }
-            }
-            .setNegativeButton(R.string.cancel) { _, _ ->
-                if (firstRun) settings.edit().putString(KEY_DIFFICULTY, gameController.getDifficulty().name).apply()
-            }
-            .setOnCancelListener {
-                if (firstRun) settings.edit().putString(KEY_DIFFICULTY, gameController.getDifficulty().name).apply()
-            }
-            .setOnDismissListener {
-                // The first clock starts once the question is answered, not under it.
-                if (firstRun) gameController.restartClockIfUnplayed()
-            }
-            .show()
-    }
-
-    private fun styledListAdapter(items: Array<String>): ListAdapter {
-        return object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val view = super.getView(position, convertView, parent)
-                (view as? TextView)?.apply {
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.chess_text))
-                    textSize = 16f
-                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-                    setBackgroundColor(Color.TRANSPARENT)
-                }
-                return view
+        val sheet = ChessSheet(this, getString(if (firstRun) R.string.difficulty_first_title else R.string.difficulty_title))
+        val cards = names.indices.map { i ->
+            sheet.card(names[i], notes[i], quiet = true).apply {
+                contentDescription = getString(R.string.level_description, names[i], described[i])
             }
         }
-    }
-
-    /** A titled list of actions, in the style of the other lists. */
-    private fun showActions(title: Int, actions: List<Pair<Int, () -> Unit>>) {
-        AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(title)
-            .setAdapter(styledListAdapter(actions.map { getString(it.first) }.toTypedArray())) { _, which ->
-                actions[which].second()
+        cards.forEachIndexed { i, card ->
+            card.setChosen(i == chosen)
+            card.setOnClickListener {
+                chosen = i
+                cards.forEachIndexed { k, other -> other.setChosen(k == i) }
             }
-            .show()
+        }
+        sheet.reveal(cards[chosen])
+        val challengeSwitch = sheet.toggle(
+            getString(R.string.challenge_mode), challengeMode,
+            getString(R.string.challenge_mode_note), getString(R.string.challenge_mode_help)
+        )
+        sheet.buttons(getString(R.string.cancel), getString(R.string.start_game)) {
+            val difficulty = AIDifficulty.values()[chosen]
+            settings.edit()
+                .putString(KEY_DIFFICULTY, difficulty.name)
+                .putBoolean(KEY_CHALLENGE, challengeSwitch.isChecked)
+                .apply()
+
+            beginNewGame {
+                // A fresh game replaces the one on the board, which is not picked up again at the
+                // next launch (nor, its setting changed, resumed as the other kind of game).
+                gameController.deleteSavedGame(this@MainActivity)
+                gameController.destroy()
+                gameController = GameController(this@MainActivity, difficulty, audioManager)
+                setupGameControllerCallbacks()
+
+                gameController.setGameMode(mode, aiColor)
+                gameController.startNewGame()
+            }
+        }
+        // Cancel, Back or a tap off the sheet: on the first launch the level stays 初级, asked no more.
+        sheet.setOnCancelListener {
+            if (firstRun) settings.edit().putString(KEY_DIFFICULTY, gameController.getDifficulty().name).apply()
+        }
+        sheet.setOnDismissListener {
+            // The first clock starts once the question is answered, not under it.
+            if (firstRun) gameController.restartClockIfUnplayed()
+        }
+        sheet.show()
     }
 
     /**
-     * Four entries, and resign while an online game is being played. Playing a friend and the
-     * AI level are both in New game; the leaderboard is in the record.
+     * More: four cards, each with what it holds or how it stands on the right (the game on the
+     * board, review and replay, the leaderboard, the sound), and resign while an online game is
+     * being played. Playing a friend and the AI level are both in New game; the leaderboard is in
+     * the record.
      */
     private fun showMoreDialog() {
-        val actions = mutableListOf<Pair<Int, () -> Unit>>(
-            R.string.new_game to {
-                if (onlineSession != null) confirmLeaveOnline { showNewGameDialog() }
-                else confirmAbandonThen { showNewGameDialog() }
-            },
-            R.string.review_game to { showReviewMenu() },
-            R.string.my_stats to { showStatsDialog() },
-            R.string.menu_settings to { showSettingsMenu() }
-        )
-        if (onlineGameLive() && onlineSession?.opponentJoined == true) {
-            actions += R.string.online_resign to { confirmResign() }
+        val sheet = ChessSheet(this, getString(R.string.more))
+        sheet.action(getString(R.string.new_game), gameCaption()) {
+            if (onlineSession != null) confirmLeaveOnline { showNewGameDialog() }
+            else confirmAbandonThen { showNewGameDialog() }
         }
-        showActions(R.string.more, actions)
+        // While an online game is played Review holds only the export.
+        sheet.action(getString(R.string.review_game), if (onlineGameLive()) null else getString(R.string.more_review_value)) {
+            showReviewMenu()
+        }
+        sheet.action(getString(R.string.my_stats), getString(R.string.leaderboard)) { showStatsDialog() }
+        sheet.action(getString(R.string.menu_settings), getString(if (isMuted) R.string.more_sound_off else R.string.more_sound_on)) {
+            showSettingsMenu()
+        }
+        if (onlineGameLive() && onlineSession?.opponentJoined == true) {
+            sheet.action(getString(R.string.online_resign)) { confirmResign() }
+        }
+        sheet.show()
     }
 
     private fun showReviewMenu() {
-        val actions = mutableListOf<Pair<Int, () -> Unit>>()
+        val sheet = ChessSheet(this, getString(R.string.review_game))
         if (!onlineGameLive()) {
-            actions += R.string.analysis_title to { startReview() }
-            // The card scores the one human side: not offered for two players or two AIs.
-            if (humanSide() != null) actions += R.string.review_card_title to { openReviewCard() }
-            actions += R.string.replay_title to { toggleReplay() }
+            sheet.action(getString(R.string.analysis_title)) { startReview() }
+            // The card scores the one human side: not offered for two players or two AIs. Its
+            // total is on the right once the game has been reviewed.
+            humanSide()?.let { player ->
+                sheet.action(getString(R.string.review_card_title), reviewTotal(player)) { openReviewCard() }
+            }
+            sheet.action(getString(R.string.replay_title)) { toggleReplay() }
         }
-        actions += R.string.export to { exportMoveHistory() }
-        showActions(R.string.review_game, actions)
+        sheet.action(getString(R.string.export)) { exportMoveHistory() }
+        sheet.show()
     }
 
+    /** The review card's total for the game on the board, as its ring shows it; null before a review. */
+    private fun reviewTotal(player: PieceColor): String? {
+        val analysis = currentReview() ?: return null
+        val total = reviewCard(analysis, player).total ?: return null
+        return String.format(resources.configuration.locales[0], "%.1f", total)
+    }
+
+    /** Settings: each card a setting by name, as it stands on the right; a tap changes or opens it. */
     private fun showSettingsMenu() {
-        val actions = mutableListOf<Pair<Int, () -> Unit>>()
-        actions += (if (isMuted) R.string.unmute else R.string.mute) to { toggleMute() }
-        if (onlineSession == null) {
-            actions += (if (showEval) R.string.hide_eval else R.string.show_eval) to { toggleEval() }
+        val sheet = ChessSheet(this, getString(R.string.menu_settings))
+        sheet.action(getString(R.string.sound_setting), getString(if (isMuted) R.string.value_off else R.string.value_on)) {
+            toggleMute()
         }
-        actions += R.string.theme_title to { showThemeDialog() }
-        actions += R.string.about to { showAboutDialog() }
-        showActions(R.string.menu_settings, actions)
+        if (onlineSession == null) {
+            sheet.action(getString(R.string.eval_setting), getString(if (showEval) R.string.value_shown else R.string.value_hidden)) {
+                toggleEval()
+            }
+        }
+        sheet.action(getString(R.string.theme_title), appearanceName()) { showThemeDialog() }
+        sheet.action(getString(R.string.about), versionName()) { showAboutDialog() }
+        sheet.show()
     }
 
     private fun toggleReplay() {
@@ -2005,6 +1965,8 @@ class MainActivity : AppCompatActivity() {
         } else if (gameController.enterReplayMode()) {
             updateGameModeDisplay()
             updateReplayBar()
+            // A reviewed game opens with its review panel, and its card over it as in review.
+            if (currentReview() != null) showReviewCard()
         } else {
             toast(R.string.replay_none)
         }
@@ -2087,17 +2049,19 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent.createChooser(intent, getString(R.string.export)))
     }
 
+    /** The app's version, as About and Settings' About card show it. */
+    private fun versionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    } catch (_: Exception) {
+        ""
+    }
+
     private fun showAboutDialog() {
-        val verName = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: ""
-        } catch (_: Exception) {
-            ""
-        }
         AlertDialog.Builder(this, R.style.ChessDialogTheme)
             .setTitle(R.string.about_title)
             // The version only: a last line of hard-coded English ("Difficulty: NOVICE, Engine: ...")
             // followed it in either language; the level is in the header already.
-            .setMessage(getString(R.string.about_body, verName))
+            .setMessage(getString(R.string.about_body, versionName()))
             .setPositiveButton(R.string.ok, null)
             .show()
     }
@@ -2236,20 +2200,17 @@ class MainActivity : AppCompatActivity() {
             toast(R.string.online_already)
             return
         }
-        AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(R.string.online_play)
-            .setAdapter(styledListAdapter(arrayOf(getString(R.string.online_create), getString(R.string.online_join)))) { _, which ->
-                if (which == 0) showPickSideDialog(confirmed) else showJoinDialog(confirmed = confirmed)
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        val sheet = ChessSheet(this, getString(R.string.online_play))
+        sheet.action(getString(R.string.online_create)) { showPickSideDialog(confirmed) }
+        sheet.action(getString(R.string.online_join)) { showJoinDialog(confirmed = confirmed) }
+        sheet.show()
     }
 
     private fun showPickSideDialog(confirmed: Boolean) {
-        val sides = arrayOf(getString(R.string.online_side_red), getString(R.string.online_side_black), getString(R.string.online_side_random))
-        AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(R.string.online_pick_side)
-            .setAdapter(styledListAdapter(sides)) { _, which ->
+        val sides = listOf(R.string.online_side_red, R.string.online_side_black, R.string.online_side_random)
+        val sheet = ChessSheet(this, getString(R.string.online_pick_side))
+        sides.forEachIndexed { which, side ->
+            sheet.action(getString(side)) {
                 val color = when (which) {
                     0 -> PieceColor.RED
                     1 -> PieceColor.BLACK
@@ -2257,8 +2218,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (confirmed) createRoom(color) else confirmAbandonThen { createRoom(color) }
             }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        }
+        sheet.show()
     }
 
     private fun progressDialog(): AlertDialog = AlertDialog.Builder(this, R.style.ChessDialogTheme)
