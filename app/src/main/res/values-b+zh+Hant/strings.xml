@@ -29,6 +29,9 @@
     <string name="eval_black_much">黑方大优</string>
     <string name="eval_red_winning">红方胜势</string>
     <string name="eval_black_winning">黑方胜势</string>
+    <!-- Once the game is over: who won it, or 和棋 (draw_short). -->
+    <string name="eval_red_wins">红方胜</string>
+    <string name="eval_black_wins">黑方胜</string>
     <string name="eval_red_mates">红方%1$s步杀</string>
     <string name="eval_black_mates">黑方%1$s步杀</string>
     <!-- The moves to a mate as said, one to three (MainActivity.MATE_HINT_LIMIT). -->

@@ -300,7 +300,7 @@ class MainActivity : AppCompatActivity() {
         if (gameController.isInReplayMode()) gameController.replayGoTo(gameController.getReplayIndex())
         else boardView.highlightMove(gameController.getMoveHistory().lastOrNull())
         lastStats?.let { updateGameStats(it) }
-        evalBar.setEvaluation(evaluation?.cpRed, evaluation?.mateRed)
+        updateScoreLines()
         currentReview()?.let { analysis ->
             reviewGraph.setData(analysis.evals.map { it?.let { value -> value.cpRed to value.mateRed } },
                 reviewMarks(analysis), reviewFocus(analysis), gameController.getReplayIndex())
@@ -538,7 +538,6 @@ class MainActivity : AppCompatActivity() {
         gameController.onEvaluationUpdated = { eval ->
             runOnUiThread {
                 evaluation = eval
-                evalBar.setEvaluation(eval?.cpRed, eval?.mateRed)
                 updateScoreLines()
             }
         }
@@ -616,6 +615,8 @@ class MainActivity : AppCompatActivity() {
         redTurnDot.visibility = if (redActive) View.VISIBLE else View.INVISIBLE
         blackTurnDot.visibility = if (blackActive) View.VISIBLE else View.INVISIBLE
         updateClocks()
+        // A game that has just ended (a mate, a resignation, a ruling) gives its result there.
+        updateScoreLines()
     }
 
     /** Shows [move] as the hint for the position on the board: the arrow, and its name in the status line. */
@@ -688,8 +689,17 @@ class MainActivity : AppCompatActivity() {
      * twice, above a bar that showed it a third time.
      */
     private fun updateScoreLines() {
-        val stats = lastStats
+        // Once the game is over the bar and its label give the result, the bar all the winner's:
+        // the last reading was of the position before the move that ended it (a mate in one), and
+        // a mated position is not read again.
+        shownResult()?.let { result ->
+            evalBar.setRedShare(EvalWords.resultShare(result.winner))
+            evalText.visibility = View.VISIBLE
+            evalText.text = evalWords(EvalWords.result(result.winner))
+            return
+        }
         val eval = evaluation
+        evalBar.setEvaluation(eval?.cpRed, eval?.mateRed)
         // Without an engine reading the bar keeps the whole width rather than leave a gap.
         // Hidden, not gone, while there is no reading yet: the row keeps its height, so the board
         // under it does not jump when the first evaluation of a game arrives.
@@ -697,6 +707,19 @@ class MainActivity : AppCompatActivity() {
         // Chinese characters.
         evalText.visibility = if (eval == null) View.INVISIBLE else View.VISIBLE
         evalText.text = if (eval == null) getString(R.string.eval_even) else evalSummary(eval)
+    }
+
+    /**
+     * The result of the game for the evaluation bar, once it is over and its last position is on
+     * the board (EvalWords.showsResult): the room's for an online game, the board's otherwise
+     * (a mate, 困毙, a ruling on a repeated position, a resignation). Null while the game is on,
+     * on an earlier position of a replay, and for a study whose moves ran out, which no side won.
+     */
+    private fun shownResult(): EvalWords.Result? {
+        val over = gameController.isGameOver()
+        if (!EvalWords.showsResult(over, gameController.isInReplayMode(), gameController.getReplayIndex(), gameController.getReplayLength())) return null
+        onlineResult?.takeIf { onlineSession != null }?.let { return EvalWords.Result(it.winner) }
+        return gameController.result()?.let { EvalWords.Result(it.winner) }
     }
 
     /**

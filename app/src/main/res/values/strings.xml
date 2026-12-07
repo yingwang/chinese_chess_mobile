@@ -30,6 +30,9 @@
     <string name="eval_black_much">Black much better</string>
     <string name="eval_red_winning">Red winning</string>
     <string name="eval_black_winning">Black winning</string>
+    <!-- Once the game is over: who won it, or Draw (draw_short). -->
+    <string name="eval_red_wins">Red wins</string>
+    <string name="eval_black_wins">Black wins</string>
     <string name="eval_red_mates">Red mates in %1$s</string>
     <string name="eval_black_mates">Black mates in %1$s</string>
     <!-- The moves to a mate as said, one to three (MainActivity.MATE_HINT_LIMIT). -->
