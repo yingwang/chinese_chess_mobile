@@ -249,7 +249,7 @@ class GameController(
             gameOver = true
             syncClock()
             forgetSavedGame()
-            audio.playGameOverSound()
+            // Its sound is the end of the game's, played by the screen that shows it.
             onEndgameFailed?.invoke(study)
             return true
         }
@@ -709,7 +709,8 @@ class GameController(
         // A finished game is not kept to be picked up again, however it ended: the AI's last
         // move can land while the app is in the background, after the save that was made then.
         forgetSavedGame()
-        audio.playGameOverSound()
+        // No sound here: the end of the game that MainActivity shows has its own (EndingOverlay),
+        // in step with what is on screen, and a beep here as well made two.
         onGameOver?.invoke(result)
         return true
     }
@@ -735,7 +736,7 @@ class GameController(
         lastResult = result
         syncClock()
         forgetSavedGame()
-        audio.playGameOverSound()
+        // The caller plays the loss's sound (MainActivity.resignChallengeGame).
         // As after a last move: the engine can look back over the game for a review.
         scheduleBackgroundAnalysis()
         return result

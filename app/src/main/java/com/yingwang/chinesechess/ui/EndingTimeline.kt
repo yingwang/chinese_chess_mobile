@@ -15,6 +15,10 @@ package com.yingwang.chinesechess.ui
  * with the buttons rises over 0.95 to 1.45.
  */
 object EndingTimeline {
+    /** When the stroke starts to sweep in from the left (and the brush is heard, [EndingCues]). */
+    const val STROKE_START = 0.15f
+    /** How long the stroke takes to sweep in. */
+    const val STROKE_SWEEP = 0.7f
     /** The end of the name's phase: the stroke and the name are gone. */
     const val NAME_END = 2.5f
     /** When the result starts in a presentation with a name, as the name dissolves. */
@@ -31,7 +35,7 @@ object EndingTimeline {
     private fun span(t: Float, start: Float, length: Float): Float = smooth((t - start) / length)
 
     /** How far the stroke has swept in from the left. */
-    fun strokeReveal(t: Float): Float = span(t, 0.15f, 0.7f)
+    fun strokeReveal(t: Float): Float = span(t, STROKE_START, STROKE_SWEEP)
 
     /** How far the stroke and the name have dissolved. */
     fun nameDissolve(t: Float): Float = span(t, 2.0f, 0.5f)

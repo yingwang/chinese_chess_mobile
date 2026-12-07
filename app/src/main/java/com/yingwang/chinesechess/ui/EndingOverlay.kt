@@ -61,6 +61,9 @@ import kotlin.math.roundToInt
  * opens straight on the finished result. Where it goes follows the board: [anchors] says where
  * the board and the strip under it are, and is read again on every layout of the window.
  *
+ * Its sounds go by the same clock ([EndingCues], through [onCue]): the brush as the stroke starts
+ * to sweep in, the result's guqin as the sky begins to open, each once at most.
+ *
  * A tap while the name shows moves on to the result; a tap while the result comes in finishes
  * it; once it is in, a tap off the dock is [onOutsideTap], as a tap outside the dialog closed it.
  * The caller removes the view ([release] first) and takes Back.
@@ -104,6 +107,12 @@ class EndingOverlay(
 
     /** A tap off the dock once the result is in. */
     var onOutsideTap: (() -> Unit)? = null
+
+    /** A sound due now ([EndingCues]): each comes once at most, and none after [settle] or [release]. */
+    var onCue: ((EndingCue) -> Unit)? = null
+
+    /** Whether the result's sound is still to come: false once played, and for a presentation without sound. */
+    val resultSoundPending: Boolean get() = cues?.resultPending == true
 
     private val dp = resources.displayMetrics.density
     private val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
@@ -178,6 +187,7 @@ class EndingOverlay(
     private var playing = false
     private var started = false
     private var animator: ValueAnimator? = null
+    private var cues: EndingCues? = null
     private var time = 0f
     private var washLevel = 0f
     private var mistLevel = 0f
@@ -201,24 +211,34 @@ class EndingOverlay(
     }
 
     /**
-     * Starts the presentation: with the name first when there is one and [animate], straight on
-     * the finished result without [animate]. It waits for the board's first layout if need be.
+     * Starts the presentation, once: with the name first when there is one and [animate],
+     * straight on the finished result without [animate]. It waits for the board's first layout if
+     * need be. With [sound], its sounds come through [onCue] as it reaches them: the brush as the
+     * stroke sweeps in, the result as the sky begins to open, or at once for a result shown at
+     * rest; without, it is silent (rebuilt after a change of configuration, say).
      */
-    fun play(animate: Boolean) {
+    fun play(animate: Boolean, sound: Boolean) {
+        if (playing) return
         moving = animate
         withName = animate && name != null
+        cues = EndingCues(withName, sound)
         playing = true
         show(0f)
         if (placed != null) start()
     }
 
-    /** Ends any animation, leaving the finished result (the app going to the background, say). */
+    /**
+     * Ends any animation, leaving the finished result (the app going to the background, say),
+     * silently: a sound not yet reached is not played, now or later.
+     */
     fun settle() {
+        cues?.silence()
         if (animator?.isRunning == true) animator?.end()
     }
 
-    /** Stops everything; to be called before the view is taken away. */
+    /** Stops everything, sounds still to come included; to be called before the view is taken away. */
     fun release() {
+        cues?.silence()
         animator?.removeAllUpdateListeners()
         animator?.cancel()
         animator = null
@@ -233,6 +253,7 @@ class EndingOverlay(
 
     override fun onDetachedFromWindow() {
         viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+        cues?.silence()
         animator?.removeAllUpdateListeners()
         animator?.cancel()
         super.onDetachedFromWindow()
@@ -244,14 +265,28 @@ class EndingOverlay(
         val total = EndingTimeline.total(withName)
         if (!moving) {
             show(total)
+            cue(total)
             return
         }
         animator = ValueAnimator.ofFloat(0f, total).apply {
             duration = (total * 1000).toLong()
             interpolator = LinearInterpolator()
-            addUpdateListener { show(it.animatedValue as Float) }
+            addUpdateListener {
+                val t = it.animatedValue as Float
+                show(t)
+                cue(t)
+            }
             start()
         }
+    }
+
+    /**
+     * Plays the sounds due at [t] into the presentation; only for a time it is shown at by its own
+     * start or animator, never for one drawn again on a new layout, so each comes once.
+     */
+    private fun cue(t: Float) {
+        val due = cues?.due(t) ?: return
+        for (cue in due) onCue?.invoke(cue)
     }
 
     private fun tap() {

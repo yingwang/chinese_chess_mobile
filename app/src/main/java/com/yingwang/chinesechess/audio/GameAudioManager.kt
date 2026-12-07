@@ -12,11 +12,15 @@ import android.media.SoundPool
 import android.media.ToneGenerator
 import android.os.Build
 import com.yingwang.chinesechess.R
+import com.yingwang.chinesechess.ui.EndingMood
 
 /**
- * The one audio object in the app: move and capture samples, tone fallbacks for check and
- * game over, and the looping guqin. MainActivity owns it and hands it to GameController,
- * so the controller no longer keeps a second SoundPool of the same two samples.
+ * The one audio object in the app: move and capture samples, a tone for check, the end of a
+ * game's brush and guqin samples, and the looping guqin. MainActivity owns it and hands it to
+ * GameController, so the controller no longer keeps a second SoundPool of the same two samples.
+ *
+ * The end of a game's samples are sound effects like the moves: silent when muted, at the same
+ * volume, and never asking for the audio focus, so they neither pause nor duck the music.
  *
  * The guqin holds audio focus while it plays, and does not start at all while other music is
  * already playing. It used to start without asking, and played on over whatever music or
@@ -31,6 +35,10 @@ class GameAudioManager(private val context: Context) {
 
     private var moveSoundId = 0
     private var captureSoundId = 0
+    private var brushSoundId = 0
+    private var resultSoundIds: Map<EndingMood, Int> = emptyMap()
+    /** The samples the pool has loaded without error; the pool calls back on the main thread, which plays them. */
+    private val loadedSamples = HashSet<Int>()
 
     private var isSoundEnabled = true
     private var isMusicEnabled = true
@@ -81,9 +89,12 @@ class GameAudioManager(private val context: Context) {
             .setMaxStreams(5)
             .setAudioAttributes(audioAttributes)
             .build()
+            .apply { setOnLoadCompleteListener { _, sampleId, status -> if (status == 0) loadedSamples += sampleId } }
 
         moveSoundId = soundPool?.load(context, R.raw.move_piece, 1) ?: 0
         captureSoundId = soundPool?.load(context, R.raw.capture_piece, 1) ?: 0
+        brushSoundId = soundPool?.load(context, R.raw.ending_brush, 1) ?: 0
+        resultSoundIds = EndingMood.entries.associateWith { soundPool?.load(context, resultSample(it), 1) ?: 0 }
     }
 
     private fun initializeBackgroundMusic() {
@@ -122,10 +133,19 @@ class GameAudioManager(private val context: Context) {
         toneGenerator?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 150)
     }
 
-    /** No sample shipped for game over either. */
-    fun playGameOverSound() {
-        if (!isSoundEnabled) return
-        toneGenerator?.startTone(ToneGenerator.TONE_CDMA_ABBR_ALERT, 200)
+    /** A loaded brush across xuan paper, as the stroke for a mate's name sweeps in (EndingOverlay). */
+    fun playEndingBrush() = playEndingSample(brushSoundId)
+
+    /**
+     * The guqin for a game won, lost or drawn, [mood] being the one that picks the end of the
+     * game's sky: as that sky begins to open, or for a resignation, which shows none.
+     */
+    fun playEndingResult(mood: EndingMood) = playEndingSample(resultSoundIds[mood] ?: 0)
+
+    /** No tone stands in for a sample that could not be loaded: the end of a game is then silent. */
+    private fun playEndingSample(id: Int) {
+        if (!isSoundEnabled || id == 0 || id !in loadedSamples) return
+        soundPool?.play(id, soundVolume, soundVolume, 1, 0, 1f)
     }
 
     /** Starts the guqin if it is not muted, no other music is playing and the audio focus is granted. */
@@ -241,8 +261,15 @@ class GameAudioManager(private val context: Context) {
         backgroundMusicPlayer = null
     }
 
-    private companion object {
+    companion object {
         /** Volume, as a share of the usual, while another app speaks over the music. */
-        const val DUCK_FACTOR = 0.3f
+        private const val DUCK_FACTOR = 0.3f
+
+        /** The sample for the end of a game won, lost or drawn. */
+        internal fun resultSample(mood: EndingMood): Int = when (mood) {
+            EndingMood.WIN -> R.raw.ending_win
+            EndingMood.LOSS -> R.raw.ending_loss
+            EndingMood.DRAW -> R.raw.ending_draw
+        }
     }
 }

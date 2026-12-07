@@ -63,6 +63,7 @@ import com.yingwang.chinesechess.online.OnlineProtocol
 import com.yingwang.chinesechess.online.OnlineSession
 import com.yingwang.chinesechess.online.OnlineStore
 import com.yingwang.chinesechess.ui.BoardView
+import com.yingwang.chinesechess.ui.EndingCue
 import com.yingwang.chinesechess.ui.EndingMood
 import com.yingwang.chinesechess.ui.EndingOverlay
 import com.yingwang.chinesechess.ui.EvalBarView
@@ -329,8 +330,9 @@ class MainActivity : AppCompatActivity() {
         // The card is drawn in the palette it was opened with; open it again in the new one.
         if (reviewCardDialog?.isShowing == true) showReviewCard()
         // So is the end of a game, and it is laid out on the old screen: built again on the new
-        // one, in the new words and palette, at rest (a name still playing is not played again).
-        endingSpec?.let { showEnding(animate = false, spec = it) }
+        // one, in the new words and palette, at rest (a name still playing is not played again),
+        // and silent: its sounds are not played again either.
+        endingSpec?.let { showEnding(animate = false, sound = false, spec = it) }
     }
 
     private fun showThemeDialog() {
@@ -1021,10 +1023,12 @@ class MainActivity : AppCompatActivity() {
      * Shows the end of a game (EndingOverlay) as [spec] builds it, in place of whatever end was
      * up: the mate's name first when it has one, then the result. Without [animate] (the
      * system's animations off, or after a change of configuration) it opens straight on the
-     * result, at rest. Its pictures are loaded off the main thread first, so the move that ended
-     * the game is not held up.
+     * result, at rest. With [sound] it plays its sounds as it reaches them (the brush with the
+     * stroke, the result's guqin as the sky opens, or at once when it opens at rest); without,
+     * it is silent: one built again, or one for a game whose end has already sounded. Its
+     * pictures are loaded off the main thread first, so the move that ended the game is not held up.
      */
-    private fun showEnding(animate: Boolean = animationsOn(), spec: () -> EndingOverlay.Spec) {
+    private fun showEnding(animate: Boolean = animationsOn(), sound: Boolean = true, spec: () -> EndingOverlay.Spec) {
         if (isFinishing || isDestroyed) return
         val kept = endingArt
         dismissEnding()
@@ -1036,21 +1040,31 @@ class MainActivity : AppCompatActivity() {
         val art = kept?.takeIf { it.first == built.mood && (!stroke || it.second.stroke != null) }?.second
         if (art != null) {
             endingArt = kept
-            attachEnding(built, art, animate)
+            attachEnding(built, art, animate, sound)
             return
         }
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.Default) { loadEndingArt(built.mood, stroke) }
             if (token != endingToken || isFinishing || isDestroyed) return@launch
             endingArt = built.mood to loaded
-            // Loaded with the app gone to the background: found at rest on coming back.
-            attachEnding(built, loaded, animate && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+            attachEnding(built, loaded, animate, sound)
         }
     }
 
-    private fun attachEnding(spec: EndingOverlay.Spec, art: EndingOverlay.Art, animate: Boolean) {
+    private fun attachEnding(spec: EndingOverlay.Spec, art: EndingOverlay.Art, animate: Boolean, sound: Boolean) {
+        // Put up with the app gone to the background (its pictures loaded meanwhile, say): found
+        // at rest on coming back, and silent then and now.
+        val inSight = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         val overlay = EndingOverlay(this, spec, art) { endingAnchors() }
         overlay.onOutsideTap = { closeEnding() }
+        // The result's sound is the one for the sky shown: the human side's result, a win for a
+        // decisive game with no side the player's, a solved study or not.
+        overlay.onCue = { cue ->
+            when (cue) {
+                EndingCue.BRUSH -> audioManager.playEndingBrush()
+                EndingCue.RESULT -> audioManager.playEndingResult(spec.mood)
+            }
+        }
         // Over the whole window, the status bar included, which the sky goes behind.
         (window.decorView as ViewGroup).addView(
             overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -1059,7 +1073,7 @@ class MainActivity : AppCompatActivity() {
         // The screen under it is not read out while it is up, as under a dialog.
         findViewById<View>(android.R.id.content)?.importantForAccessibility =
             View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        overlay.play(animate)
+        overlay.play(animate && inSight, sound && inSight)
     }
 
     /** Takes the end of the game away, if one is up or loading, and nothing more. */
@@ -1613,9 +1627,12 @@ class MainActivity : AppCompatActivity() {
     /**
      * Ends the challenge game on the board as the player's loss and rates it, once, the way a game
      * lost on the board is rated (showGameOver): no dialog, the status line says it was resigned.
+     * With no end of the game shown, its sound is played here: the guqin for a loss, which took
+     * the place of the game-over beep.
      */
     private fun resignChallengeGame() {
-        gameController.resign() ?: return
+        val result = gameController.resign() ?: return
+        audioManager.playEndingResult(EndingText.mood(result.winner, gameController.getAIColor().opposite()))
         RatingSystem.recordGame(this, gameController.getDifficulty(), 0.0)
         Leaderboard.post(this)
         boardView.highlightMove(gameController.getMoveHistory().lastOrNull())
@@ -2180,6 +2197,10 @@ class MainActivity : AppCompatActivity() {
                 updateClocks()
             }
             val shown = onlineResult
+            // Theirs arrived first (a resignation, or a result this board has not reached): its
+            // end of the game plays its sound, as one reached on the board does; unless it
+            // replaces one that already has (onlineEndSounded), the game's end sounding once.
+            val sound = !onlineEndSounded()
             if (shown != null) {
                 if (OnlineProtocol.sameOutcome(shown, complete)) return
                 // The room took another result than the one this board announced (the friend's
@@ -2189,9 +2210,7 @@ class MainActivity : AppCompatActivity() {
                 onlineResult = null
                 pendingOnlineResult = null
             }
-            // Theirs arrived first (a resignation, or a result this board has not reached).
-            if (!gameController.isGameOver()) audioManager.playGameOverSound()
-            endWithRoomResult(complete)
+            endWithRoomResult(complete, sound)
         }
 
         override fun onStartedAt(serverTime: Long?) {
@@ -2531,7 +2550,9 @@ class MainActivity : AppCompatActivity() {
             OnlineProtocol.SyncAction.Rebuild -> {}
         }
         // Whatever this board had announced was for moves the database does not hold; a review
-        // of them is closed too.
+        // of them is closed too. A result the room holds is shown again, silently if the one
+        // closed here has sounded.
+        val endSounded = onlineEndSounded()
         pendingOnlineResult = null
         onlineResult = null
         onlineEndedAt = null
@@ -2543,21 +2564,32 @@ class MainActivity : AppCompatActivity() {
         boardView.clearSelection()
         boardView.highlightMove(gameController.getMoveHistory().lastOrNull())
         if (history.size > moves.size) toast(R.string.online_move_failed)
-        if (!gameController.settleOnlineGame()) onlineRoomResult?.let { endWithRoomResult(it) }
+        if (!gameController.settleOnlineGame()) onlineRoomResult?.let { endWithRoomResult(it, sound = !endSounded) }
         updateGameModeDisplay()
     }
 
-    /** Ends the game with the result the room holds, where this board has not reached it. */
-    private fun endWithRoomResult(result: OnlineProtocol.WireResult) {
+    /**
+     * Ends the game with the result the room holds, where this board has not reached it; its end
+     * of the game plays its sound with [sound].
+     */
+    private fun endWithRoomResult(result: OnlineProtocol.WireResult, sound: Boolean = true) {
         val session = onlineSession ?: return
         if (!gameController.isGameOver()) {
             onlineEndedAt = result.serverTime ?: session.serverNow()
             gameController.endOnlineGame()
         }
-        // This player's own resignation is noted as it was when they resigned, without a dialog.
+        // This player's own resignation is noted as it was when they resigned, without a dialog,
+        // and silently: it sounded when they resigned (resignOnline), and this is it shown again.
         val ownResignation = result.type == OnlineProtocol.ResultType.RESIGN && result.winner == session.opponentColor
-        showOnlineResult(result, dialog = !ownResignation)
+        showOnlineResult(result, dialog = !ownResignation, sound = sound)
     }
+
+    /**
+     * Whether the result announced on this board has played its sound, or never will: its end
+     * of the game closed, rebuilt silently or past its result, or a resignation's snackbar. False
+     * with none announced, or with its end of the game still on its way to its result.
+     */
+    private fun onlineEndSounded(): Boolean = onlineResult != null && ending?.resultSoundPending != true
 
     /** Writes the result held back for move [index] now that the database has the move. */
     private fun sendPendingOnlineResult(session: OnlineSession, index: Int) {
@@ -2627,7 +2659,9 @@ class MainActivity : AppCompatActivity() {
         onlineEndedAt = session.serverNow()
         gameController.endOnlineGame()
         session.resign()
-        audioManager.playGameOverSound()
+        // Noted in a snackbar, with no end of the game to play it: the guqin for a loss, in place
+        // of the game-over beep.
+        audioManager.playEndingResult(EndingText.mood(session.opponentColor, session.myColor))
         showOnlineResult(OnlineProtocol.WireResult(OnlineProtocol.ResultType.RESIGN, session.opponentColor), dialog = false)
     }
 
@@ -2710,7 +2744,7 @@ class MainActivity : AppCompatActivity() {
         showOnlineResult(wire)
     }
 
-    private fun showOnlineResult(result: OnlineProtocol.WireResult, dialog: Boolean = true) {
+    private fun showOnlineResult(result: OnlineProtocol.WireResult, dialog: Boolean = true, sound: Boolean = true) {
         val session = onlineSession ?: return
         if (onlineResult != null) return
         onlineResult = result
@@ -2726,7 +2760,7 @@ class MainActivity : AppCompatActivity() {
         }
         // The end of the game (showEnding), with the dialog's buttons: close, review, leave the room.
         val reviewable = gameController.getMoveHistory().isNotEmpty()
-        showEnding {
+        showEnding(sound = sound) {
             EndingOverlay.Spec(
                 mood = EndingText.mood(result.winner, me),
                 name = pattern?.let { getString(NameText.mate(it)) },
