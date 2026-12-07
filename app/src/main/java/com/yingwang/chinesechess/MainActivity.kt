@@ -371,6 +371,7 @@ class MainActivity : AppCompatActivity() {
         evalBar = findViewById(R.id.evalBar)
         evalText = findViewById(R.id.evalText)
         evalRow = findViewById(R.id.evalRow)
+        fixEvalLabelWidth()
         applyEvalVisibility()
         statusContainer = findViewById(R.id.statusContainer)
         statusText = findViewById(R.id.statusText)
@@ -698,22 +699,30 @@ class MainActivity : AppCompatActivity() {
         evalText.text = if (eval == null) getString(R.string.eval_even) else evalSummary(eval)
     }
 
-    private fun evalSummary(eval: GameController.Evaluation): String {
-        eval.mateRed?.let { mate ->
-            // A mate count is a spoiler, so only a short one is spelled out.
-            return when {
-                mate > 0 && mate <= MATE_HINT_LIMIT -> getString(R.string.eval_red_mates, mate)
-                mate < 0 && -mate <= MATE_HINT_LIMIT -> getString(R.string.eval_black_mates, -mate)
-                mate > 0 -> getString(R.string.eval_red_winning)
-                else -> getString(R.string.eval_black_winning)
-            }
-        }
-        val pawns = (eval.cpRed ?: 0) / 100.0
-        return when {
-            pawns >= 0.3 -> getString(R.string.eval_red_better, String.format(Locale.US, "%.1f", pawns))
-            pawns <= -0.3 -> getString(R.string.eval_black_better, String.format(Locale.US, "%.1f", -pawns))
-            else -> getString(R.string.eval_even)
-        }
+    /**
+     * The reading in words (EvalWords): 均势, 红方稍好, 黑方大优, 红方胜势... It used to be the number,
+     * 红优 0.3. A mate count is a spoiler, so only a short one is spelled out.
+     */
+    private fun evalSummary(eval: GameController.Evaluation): String =
+        evalWords(EvalWords.of(eval.cpRed, eval.mateRed, MATE_HINT_LIMIT))
+
+    private fun evalWords(words: EvalWords.Words): String {
+        if (words.mateIn == 0) return getString(words.text)
+        // The moves as said: 一, 两, 三 in Chinese, figures in English.
+        val moves = resources.getStringArray(R.array.eval_mate_moves).getOrNull(words.mateIn - 1) ?: words.mateIn.toString()
+        return getString(words.text, moves)
+    }
+
+    /**
+     * The label at the end of the evaluation bar is as wide as the widest it can say in this
+     * language and font size, so the bar keeps its length whatever the reading (its height is kept
+     * by the placeholder, see updateScoreLines). Set again with the views after a change of
+     * language or font size.
+     */
+    private fun fixEvalLabelWidth() {
+        val widest = EvalWords.all(MATE_HINT_LIMIT).maxOf { evalText.paint.measureText(evalWords(it)) }
+        val width = maxOf(kotlin.math.ceil(widest).toInt() + evalText.paddingLeft + evalText.paddingRight, evalText.minWidth)
+        evalText.layoutParams = evalText.layoutParams.apply { this.width = width }
     }
 
     private fun updateGameStats(stats: GameController.GameStats) {

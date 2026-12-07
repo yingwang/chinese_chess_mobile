@@ -276,8 +276,9 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Engine evaluation: red's share from the left, black's from the right, and the one
-         number for it at the end of the bar. -->
+    <!-- Engine evaluation: red's share from the left, black's from the right, and the reading
+         in words at the end of the bar (均势, 红方稍好...), in a place as wide as its widest
+         label (MainActivity.fixEvalLabelWidth), so the bar never changes length. -->
     <LinearLayout
         android:id="@+id/evalRow"
         android:layout_width="0dp"
@@ -305,6 +306,8 @@
             android:fontFamily="sans-serif"
             android:minWidth="56dp"
             android:gravity="end"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:text="@string/eval_even"
             android:textColor="@color/chess_text_secondary"
             android:textSize="12sp" />

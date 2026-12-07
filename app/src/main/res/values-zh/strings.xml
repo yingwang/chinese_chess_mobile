@@ -18,13 +18,25 @@
     <string name="black_short">黑</string>
     <string name="role_player">玩家</string>
     <string name="role_ai">AI</string>
+    <!-- The position in words at the end of the evaluation bar (EvalWords): level, then a little,
+         clearly, much better and winning for the side ahead, or a short mate by its moves. -->
     <string name="eval_even">均势</string>
-    <string name="eval_red_better">红优 %1$s</string>
-    <string name="eval_black_better">黑优 %1$s</string>
-    <string name="eval_red_mates">红方%1$d步杀</string>
-    <string name="eval_black_mates">黑方%1$d步杀</string>
+    <string name="eval_red_slight">红方稍好</string>
+    <string name="eval_black_slight">黑方稍好</string>
+    <string name="eval_red_better">红方占优</string>
+    <string name="eval_black_better">黑方占优</string>
+    <string name="eval_red_much">红方大优</string>
+    <string name="eval_black_much">黑方大优</string>
     <string name="eval_red_winning">红方胜势</string>
     <string name="eval_black_winning">黑方胜势</string>
+    <string name="eval_red_mates">红方%1$s步杀</string>
+    <string name="eval_black_mates">黑方%1$s步杀</string>
+    <!-- The moves to a mate as said, one to three (MainActivity.MATE_HINT_LIMIT). -->
+    <string-array name="eval_mate_moves">
+        <item>一</item>
+        <item>两</item>
+        <item>三</item>
+    </string-array>
     <string name="round_label">回合 %1$d</string>
     <string name="history_empty">棋谱</string>
     <string name="history_all">全部 ›</string>
