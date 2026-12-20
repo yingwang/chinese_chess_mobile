@@ -27,43 +27,80 @@ class OnlineProtocolTest {
     // ── Room codes ──
 
     @Test
-    fun codesAreSixCharactersFromTheUnambiguousAlphabet() {
+    fun codesAreFourNumericDigitsIncludingLeadingZeroes() {
         val random = Random(7)
-        repeat(2000) {
-            val code = OnlineProtocol.generateCode(random)
-            assertEquals(6, code.length)
-            assertTrue(code, code.all { it in OnlineProtocol.CODE_ALPHABET })
+        val codes = (1..2000).map { OnlineProtocol.generateCode(random) }
+        for (code in codes) {
+            assertEquals(4, code.length)
+            assertTrue(code, code.all { it in '0'..'9' })
+            assertTrue(OnlineProtocol.isNumericCode(code))
+            assertFalse(OnlineProtocol.isLegacyCode(code))
             assertTrue(OnlineProtocol.isValidCode(code))
         }
-        // The alphabet is the web's, character for character.
+        val usedDigits = codes.flatMap { it.toList() }.toSet()
+        assertEquals(('0'..'9').toSet(), usedDigits)
+        assertTrue("Expected some generated codes with leading zero", codes.any { it.startsWith('0') })
+    }
+
+    @Test
+    fun legacySixCharacterAlphabetRemainsAccepted() {
         assertEquals("ABCDEFGHJKMNPQRSTUVWXYZ23456789", OnlineProtocol.CODE_ALPHABET)
         for (ambiguous in "IL01O") assertFalse(ambiguous in OnlineProtocol.CODE_ALPHABET)
-    }
 
-    @Test
-    fun generatedCodesSpreadOverTheAlphabet() {
-        val random = Random(11)
-        val codes = (1..5000).map { OnlineProtocol.generateCode(random) }.toSet()
-        assertEquals("5000 draws from 31^6 codes should not collide", 5000, codes.size)
-        val used = codes.flatMap { it.toList() }.toSet()
-        assertEquals(OnlineProtocol.CODE_ALPHABET.toSet(), used)
-    }
+        assertEquals("0482", OnlineProtocol.normalizeCode(" 04-82 "))
+        assertTrue(OnlineProtocol.isValidCode("0000"))
+        assertTrue(OnlineProtocol.isValidCode("9999"))
 
-    @Test
-    fun typedCodesAreNormalisedThenValidated() {
         assertEquals("ABC234", OnlineProtocol.normalizeCode(" abc 234 "))
         assertEquals("ABC234", OnlineProtocol.normalizeCode("abc-234"))
+        assertTrue(OnlineProtocol.isLegacyCode("ABC234"))
         assertTrue(OnlineProtocol.isValidCode(OnlineProtocol.normalizeCode("xk7-p2q")))
-        assertFalse(OnlineProtocol.isValidCode("ABCD"))          // the old four-character codes
-        assertFalse(OnlineProtocol.isValidCode("ABC2345"))       // too long
-        assertFalse(OnlineProtocol.isValidCode("ABCDE1"))        // 1 is not in the alphabet
+
+        assertFalse(OnlineProtocol.isValidCode("123"))           // too short
+        assertFalse(OnlineProtocol.isValidCode("12345"))         // 5 digits invalid
+        assertFalse(OnlineProtocol.isValidCode("ABCD"))          // 4 letters are not numeric
+        assertFalse(OnlineProtocol.isValidCode("ABC2345"))       // 7 chars too long
+        assertFalse(OnlineProtocol.isValidCode("ABCDE1"))        // 1 is not in legacy alphabet
         assertFalse(OnlineProtocol.isValidCode("ABCDEO"))        // nor O
-        assertFalse(OnlineProtocol.isValidCode("abcdef"))        // lower case only after normalising
+        assertFalse(OnlineProtocol.isValidCode("abcdef"))        // lowercase only valid after normalising
         assertFalse(OnlineProtocol.isValidCode(""))
     }
 
     @Test
+    fun extractCodeParsesRawCodesInviteLinksAndShareMessages() {
+        assertEquals("0042", OnlineProtocol.extractCode("0042"))
+        assertEquals("0482", OnlineProtocol.extractCode(" 04-82 "))
+        assertEquals("XK7P2Q", OnlineProtocol.extractCode("xk7-p2q"))
+        assertEquals("0482", OnlineProtocol.extractCode("https://yingwang.github.io/chinese_chess/?room=0482"))
+        assertEquals("ABC234", OnlineProtocol.extractCode("https://yingwang.github.io/chinese_chess/?room=abc-234&lang=zh"))
+        assertEquals(
+            "0079",
+            OnlineProtocol.extractCode("来和我下一盘中国象棋！房间号：0079\n点击链接直接加入：https://yingwang.github.io/chinese_chess/?room=0079")
+        )
+        assertEquals("K7M9P2", OnlineProtocol.extractCode("Play Chinese Chess with me! Room code: K7M9P2"))
+
+        // Unrelated URLs containing 4-digit ports or years must not trigger false room joins.
+        assertNull(OnlineProtocol.extractCode("https://example.com:8080/2026/article"))
+        assertNull(OnlineProtocol.extractCode("https://yingwang.github.io/chinese_chess/?room=INVALID1"))
+        assertNull(OnlineProtocol.extractCode("hello world"))
+        assertNull(OnlineProtocol.extractCode(""))
+        assertNull(OnlineProtocol.extractCode(null))
+    }
+
+    @Test
+    fun staleRoomThresholdsMatchDatabaseRules() {
+        val now = 10_000_000_000L
+        assertFalse(OnlineProtocol.isStaleRoom("waiting", now - 3_500_000L, now))
+        assertTrue(OnlineProtocol.isStaleRoom("waiting", now - 3_600_001L, now))
+        assertTrue(OnlineProtocol.isStaleRoom("finished", now - 3_600_001L, now))
+        assertFalse(OnlineProtocol.isStaleRoom("playing", now - 7_200_000L, now))
+        assertTrue(OnlineProtocol.isStaleRoom("playing", now - 86_400_001L, now))
+        assertFalse(OnlineProtocol.isStaleRoom("waiting", null, now))
+    }
+
+    @Test
     fun shareLinkCarriesTheCode() {
+        assertEquals("https://yingwang.github.io/chinese_chess/?room=0482", OnlineProtocol.joinLink(" 0482 "))
         assertEquals("https://yingwang.github.io/chinese_chess/?room=ABC234", OnlineProtocol.joinLink("ABC234"))
     }
 

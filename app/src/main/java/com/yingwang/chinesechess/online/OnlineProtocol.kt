@@ -36,29 +36,75 @@ import java.util.Random
  * clocks agree across devices. Moves written by an older web page have no `t`.
  */
 object OnlineProtocol {
-    /** No I, L, O, 0 or 1: nothing that reads as something else when said or copied out. */
+    /** Legacy 6-character alphabet (no I, L, O, 0 or 1); still accepted when joining old rooms. */
     const val CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-    const val CODE_LENGTH = 6
+    /** Newly created rooms use 4-digit numeric codes (0000 through 9999). */
+    const val CODE_LENGTH = 4
+    const val LEGACY_CODE_LENGTH = 6
     const val WEB_URL = "https://yingwang.github.io/chinese_chess/"
 
     const val STATUS_WAITING = "waiting"
     const val STATUS_PLAYING = "playing"
     const val STATUS_FINISHED = "finished"
 
+    const val STALE_ROOM_MS = 3_600_000L
+    const val ABANDONED_PLAYING_MS = 86_400_000L
+    const val QUICK_MATCH_MAX_AGE_MS = 300_000L
+
     private val secureRandom = SecureRandom()
+    private val ROOM_PARAM_REGEX = Regex("""[?&]room=([A-Za-z0-9-]+)""", RegexOption.IGNORE_CASE)
+    private val URL_REGEX = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
+    private val STANDALONE_4_DIGIT_REGEX = Regex("""(?<![A-Za-z0-9])[0-9]{4}(?![A-Za-z0-9])""")
+    private val STANDALONE_6_LEGACY_REGEX =
+        Regex("""(?<![A-Za-z0-9])[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}(?![A-Za-z0-9])""")
 
     fun generateCode(random: Random = secureRandom): String =
-        String(CharArray(CODE_LENGTH) { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] })
+        String(CharArray(CODE_LENGTH) { ('0'.code + random.nextInt(10)).toChar() })
 
-    /** What the player typed, upper-cased, without the spaces or dashes people add to read it out. */
+    /** What the player typed, upper-cased, without spaces or dashes. */
     fun normalizeCode(input: String): String =
-        input.uppercase(Locale.ROOT).filterNot { it.isWhitespace() || it == '-' }
+        input.trim().uppercase(Locale.ROOT).filterNot { it.isWhitespace() || it == '-' }
+
+    fun isNumericCode(code: String): Boolean =
+        code.length == CODE_LENGTH && code.all { it in '0'..'9' }
+
+    fun isLegacyCode(code: String): Boolean =
+        code.length == LEGACY_CODE_LENGTH && code.all { it in CODE_ALPHABET }
 
     fun isValidCode(code: String): Boolean =
-        code.length == CODE_LENGTH && code.all { it in CODE_ALPHABET }
+        isNumericCode(code) || isLegacyCode(code)
+
+    /**
+     * Extracts a valid 4-digit numeric or legacy 6-character room code from raw input,
+     * a shared URL (`?room=CODE`), or a full invite share message. Returns null if none is found.
+     */
+    fun extractCode(input: String?): String? {
+        val trimmed = input?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+
+        ROOM_PARAM_REGEX.find(trimmed)?.groupValues?.getOrNull(1)?.let { raw ->
+            val code = normalizeCode(raw)
+            if (isValidCode(code)) return code
+        }
+
+        val whole = normalizeCode(trimmed)
+        if (isValidCode(whole)) return whole
+
+        // Strip URLs before scanning prose so port numbers or years in unrelated URLs are ignored.
+        val stripped = URL_REGEX.replace(trimmed, " ")
+        STANDALONE_4_DIGIT_REGEX.find(stripped)?.value?.takeIf { isNumericCode(it) }?.let { return it }
+        STANDALONE_6_LEGACY_REGEX.find(stripped)?.value?.takeIf { isLegacyCode(it) }?.let { return it }
+
+        return null
+    }
+
+    fun isStaleRoom(status: String?, createdAt: Long?, serverNow: Long): Boolean {
+        val created = createdAt ?: return false
+        val age = serverNow - created
+        return (status != STATUS_PLAYING && age > STALE_ROOM_MS) || age > ABANDONED_PLAYING_MS
+    }
 
     /** The web page with the room's code filled in, for the share sheet. */
-    fun joinLink(code: String): String = "$WEB_URL?room=$code"
+    fun joinLink(code: String): String = "$WEB_URL?room=${normalizeCode(code)}"
 
     fun colorKey(color: PieceColor): String = if (color == PieceColor.RED) "red" else "black"
 

@@ -33,6 +33,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.widget.TextViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -197,6 +198,9 @@ class MainActivity : AppCompatActivity() {
         gameController.startNewGame()
         startClockUpdates()
 
+        // Direct invite deep link (?room=CODE) takes priority on launch.
+        if (handleInviteIntent(intent, fromLaunch = true)) return
+
         // An online game the app was taken away from comes first: go back to its room. Nothing
         // saved on this phone is picked up beside it (rejoinSavedOnlineGame drops it).
         if (rejoinSavedOnlineGame()) return
@@ -228,6 +232,12 @@ class MainActivity : AppCompatActivity() {
         gameController.startNewGame()
         updateGameModeDisplay()
         return false
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleInviteIntent(intent, fromLaunch = false)
     }
 
     override fun onStart() {
@@ -1696,7 +1706,7 @@ class MainActivity : AppCompatActivity() {
         sheet.action(getString(R.string.endgame_practice),
             getString(R.string.endgame_practice_value, EndgameStudies.all(this).size)) { showEndgameDialog() }
         // The game on the board was given up before this list opened.
-        sheet.action(getString(R.string.online_play), getString(R.string.online_play_value)) { showOnlineMenu(confirmed = true) }
+        sheet.action(getString(R.string.online_play), getString(R.string.online_play_value)) { showOnlineDialog(confirmed = true) }
         sheet.show()
     }
 
@@ -2123,7 +2133,9 @@ class MainActivity : AppCompatActivity() {
     private var opponentConnected: Boolean? = null
     /** Shown in the status line once this phone has been without a connection for a moment. */
     private var onlineReconnecting = false
+    private var onlineEntryDialog: AlertDialog? = null
     private var waitingDialog: AlertDialog? = null
+    private var preferredHostSide: PieceColor = PieceColor.RED
     /** Going back to the room of an online game the app was taken away from (rejoinSavedOnlineGame). */
     private var rejoining: kotlinx.coroutines.Job? = null
     private val reconnectHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -2159,10 +2171,18 @@ class MainActivity : AppCompatActivity() {
 
     private val onlineListener = object : OnlineSession.Listener {
         override fun onOpponentJoined() {
+            onlineSession?.let { OnlineStore.save(this@MainActivity, it.code, it.myColor) }
             val wasWaiting = waitingDialog != null
             waitingDialog?.dismiss()
             waitingDialog = null
-            if (wasWaiting) Snackbar.make(boardView, R.string.online_joined, Snackbar.LENGTH_LONG).show()
+            if (wasWaiting) {
+                val msg = if (onlineSession?.isQuickMatchHost == true) {
+                    getString(R.string.online_you_play, sideName(onlineSession!!.myColor))
+                } else {
+                    getString(R.string.online_joined)
+                }
+                Snackbar.make(boardView, msg, Snackbar.LENGTH_LONG).show()
+            }
             updateGameModeDisplay()
         }
 
@@ -2221,52 +2241,461 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun extractInviteCode(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val data = intent.data ?: return null
+        val param = data.getQueryParameter("room")
+        val candidate = if (!param.isNullOrBlank()) {
+            OnlineProtocol.extractCode(param) ?: OnlineProtocol.normalizeCode(param)
+        } else {
+            OnlineProtocol.extractCode(data.toString())
+        }
+        return candidate?.takeIf { OnlineProtocol.isValidCode(it) }
+    }
+
     /**
-     * Create a room or join one; one online game at a time. [confirmed]: the player already
-     * agreed to give up the game on the board (through New game), so it is not asked again.
+     * Handles an incoming `?room=CODE` invite link from either cold start ([fromLaunch]) or
+     * [onNewIntent]. Consumes the intent URI so orientation/theme changes do not re-trigger it.
      */
-    private fun showOnlineMenu(confirmed: Boolean = false) {
+    private fun handleInviteIntent(intent: Intent?, fromLaunch: Boolean): Boolean {
+        val code = extractInviteCode(intent) ?: return false
+        intent?.data = null
+        intent?.action = null
+        onlineEntryDialog?.dismiss()
+        onlineEntryDialog = null
+
+        if (fromLaunch) {
+            if (OnlineStore.load(this)?.code == code) {
+                return rejoinSavedOnlineGame()
+            }
+            OnlineStore.clear(this)
+            joinRoom(code)
+            return true
+        }
+
+        if (rejoining?.isActive == true) {
+            rejoining?.cancel()
+            rejoining = null
+        }
+
+        val current = onlineSession
+        when {
+            current?.code == code -> return true
+            current != null -> confirmLeaveOnline { joinRoom(code) }
+            else -> confirmAbandonThen { joinRoom(code) }
+        }
+        return true
+    }
+
+    private fun roundedBg(
+        fillColor: Int,
+        radiusPx: Float,
+        strokeColor: Int = 0,
+        strokeWidthPx: Int = 0
+    ): android.graphics.drawable.GradientDrawable =
+        android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(fillColor)
+            if (strokeWidthPx > 0) setStroke(strokeWidthPx, strokeColor)
+        }
+
+    private fun readClipboardText(): String? {
+        val clipboard = getSystemService(android.content.ClipboardManager::class.java) ?: return null
+        val clip = clipboard.primaryClip ?: return null
+        if (clip.itemCount <= 0) return null
+        return clip.getItemAt(0).coerceToText(this)?.toString()
+    }
+
+    private fun copyRoomCode(code: String) {
+        val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("room_code", code))
+        Toast.makeText(this, getString(R.string.online_code_copied, code), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun runOnlineAction(confirmed: Boolean, action: () -> Unit) {
+        if (confirmed) action() else confirmAbandonThen(action)
+    }
+
+    /**
+     * Single-screen online entry:
+     * (a) 1-tap Quick Match (no code needed),
+     * (b) 1-tap Create Room with lightweight inline Red/Black toggle (default Red),
+     * (c) 4-digit numeric keypad auto-join (auto-triggers on 4th digit, plus 1-tap Paste for
+     *     full invite URLs or legacy 6-character codes).
+     */
+    private fun showOnlineDialog(prefill: String = "", confirmed: Boolean = false) {
         // The room of the game picked up at launch counts too, while the way back to it is still
         // being found: a second room begun meanwhile would have both reporting to this screen.
-        if (onlineSession != null || rejoining?.isActive == true) {
+        if (rejoining?.isActive == true) {
             toast(R.string.online_already)
             return
         }
-        val sheet = ChessSheet(this, getString(R.string.online_play))
-        sheet.action(getString(R.string.online_create)) { showPickSideDialog(confirmed) }
-        sheet.action(getString(R.string.online_join)) { showJoinDialog(confirmed = confirmed) }
-        sheet.show()
-    }
+        val active = onlineSession
+        if (active != null) {
+            if (!active.opponentJoined) showWaitingDialog(active) else toast(R.string.online_already)
+            return
+        }
 
-    private fun showPickSideDialog(confirmed: Boolean) {
-        val sides = listOf(R.string.online_side_red, R.string.online_side_black, R.string.online_side_random)
-        val sheet = ChessSheet(this, getString(R.string.online_pick_side))
-        sides.forEachIndexed { which, side ->
-            sheet.action(getString(side)) {
-                val color = when (which) {
-                    0 -> PieceColor.RED
-                    1 -> PieceColor.BLACK
-                    else -> if (java.security.SecureRandom().nextBoolean()) PieceColor.RED else PieceColor.BLACK
-                }
-                if (confirmed) createRoom(color) else confirmAbandonThen { createRoom(color) }
+        val dp = resources.displayMetrics.density
+        val accentColor = ContextCompat.getColor(this, R.color.chess_accent)
+        val onAccentColor = ContextCompat.getColor(this, R.color.chess_on_accent)
+        val cardBgColor = ContextCompat.getColor(this, R.color.chess_card_bg)
+        val strokeColor = ContextCompat.getColor(this, R.color.chess_panel_stroke)
+        val btnBgColor = ContextCompat.getColor(this, R.color.chess_button_bg)
+        val btnTextColor = ContextCompat.getColor(this, R.color.chess_button_text)
+        val textColor = ContextCompat.getColor(this, R.color.chess_text)
+        val secondaryTextColor = ContextCompat.getColor(this, R.color.chess_text_secondary)
+        val redSideColor = ContextCompat.getColor(this, R.color.chess_red_side)
+        val strokePx = (1 * dp).toInt().coerceAtLeast(1)
+
+        var dialogRef: AlertDialog? = null
+        var joinSubmitted = false
+        var selectedSide = preferredHostSide
+
+        fun submitJoinCode(rawCode: String) {
+            if (joinSubmitted) return
+            val code = OnlineProtocol.extractCode(rawCode) ?: OnlineProtocol.normalizeCode(rawCode)
+            if (!OnlineProtocol.isValidCode(code)) return
+            joinSubmitted = true
+            dialogRef?.dismiss()
+            onlineEntryDialog = null
+            runOnlineAction(confirmed) { joinRoom(code) }
+        }
+
+        // (a) One-tap Quick Match primary card
+        val quickTitle = TextView(this).apply {
+            setText(R.string.online_quick_match)
+            textSize = 17f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(onAccentColor)
+        }
+        val quickSub = TextView(this).apply {
+            setText(R.string.online_quick_match_sub)
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(ColorUtils.setAlphaComponent(onAccentColor, 215))
+            setPadding(0, (2 * dp).toInt(), 0, 0)
+        }
+        val quickMatchCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = roundedBg(accentColor, 12 * dp)
+            isClickable = true
+            isFocusable = true
+            setPadding((16 * dp).toInt(), (13 * dp).toInt(), (16 * dp).toInt(), (13 * dp).toInt())
+            addView(quickTitle)
+            addView(quickSub)
+            setOnClickListener {
+                dialogRef?.dismiss()
+                onlineEntryDialog = null
+                runOnlineAction(confirmed) { startQuickMatch() }
             }
         }
-        sheet.show()
+
+        // (b) One-tap Create Friend Room + inline Red/Black toggle
+        val redToggle = TextView(this).apply {
+            setText(R.string.online_side_red_short)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            minHeight = (38 * dp).toInt()
+            setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
+        }
+        val blackToggle = TextView(this).apply {
+            setText(R.string.online_side_black_short)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            minHeight = (38 * dp).toInt()
+            setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
+        }
+
+        fun refreshSideToggle() {
+            val redSelected = selectedSide == PieceColor.RED
+            redToggle.typeface = Typeface.create(Typeface.SANS_SERIF, if (redSelected) Typeface.BOLD else Typeface.NORMAL)
+            redToggle.setTextColor(if (redSelected) onAccentColor else secondaryTextColor)
+            redToggle.background = roundedBg(
+                fillColor = if (redSelected) redSideColor else Color.TRANSPARENT,
+                radiusPx = 8 * dp,
+                strokeColor = if (redSelected) redSideColor else strokeColor,
+                strokeWidthPx = strokePx
+            )
+            blackToggle.typeface = Typeface.create(Typeface.SANS_SERIF, if (!redSelected) Typeface.BOLD else Typeface.NORMAL)
+            blackToggle.setTextColor(if (!redSelected) onAccentColor else secondaryTextColor)
+            blackToggle.background = roundedBg(
+                fillColor = if (!redSelected) accentColor else Color.TRANSPARENT,
+                radiusPx = 8 * dp,
+                strokeColor = if (!redSelected) accentColor else strokeColor,
+                strokeWidthPx = strokePx
+            )
+        }
+        refreshSideToggle()
+
+        redToggle.setOnClickListener {
+            selectedSide = PieceColor.RED
+            preferredHostSide = PieceColor.RED
+            refreshSideToggle()
+        }
+        blackToggle.setOnClickListener {
+            selectedSide = PieceColor.BLACK
+            preferredHostSide = PieceColor.BLACK
+            refreshSideToggle()
+        }
+
+        val createBtn = TextView(this).apply {
+            setText(R.string.online_friend_room)
+            textSize = 15f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = (40 * dp).toInt()
+            setTextColor(btnTextColor)
+            background = roundedBg(btnBgColor, 9 * dp, strokeColor, strokePx)
+            setPadding((14 * dp).toInt(), (9 * dp).toInt(), (14 * dp).toInt(), (9 * dp).toInt())
+            setOnClickListener {
+                dialogRef?.dismiss()
+                onlineEntryDialog = null
+                val side = selectedSide
+                runOnlineAction(confirmed) { createRoom(side) }
+            }
+        }
+
+        val createRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBg(cardBgColor, 12 * dp, strokeColor, strokePx)
+            setPadding((10 * dp).toInt(), (10 * dp).toInt(), (10 * dp).toInt(), (10 * dp).toInt())
+            addView(
+                createBtn,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (8 * dp).toInt()
+                }
+            )
+            addView(
+                redToggle,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = (6 * dp).toInt()
+                }
+            )
+            addView(
+                blackToggle,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+        }
+
+        // (c) Auto-Join 4-Digit Numeric Input + Paste helper
+        val joinLabel = TextView(this).apply {
+            setText(R.string.online_auto_join_label)
+            textSize = 12f
+            setTextColor(secondaryTextColor)
+            setPadding(0, 0, 0, (6 * dp).toInt())
+        }
+        val errorView = TextView(this).apply {
+            textSize = 12f
+            setTextColor(redSideColor)
+            visibility = View.GONE
+            setPadding(0, (6 * dp).toInt(), 0, 0)
+        }
+        fun showInlineError(resId: Int) {
+            errorView.setText(resId)
+            errorView.visibility = View.VISIBLE
+        }
+
+        fun pasteAndJoin(): Boolean {
+            val code = OnlineProtocol.extractCode(readClipboardText())
+            return if (code != null) {
+                submitJoinCode(code)
+                true
+            } else {
+                showInlineError(R.string.online_clipboard_no_code)
+                false
+            }
+        }
+
+        val codeInput = object : androidx.appcompat.widget.AppCompatEditText(this) {
+            override fun onTextContextMenuItem(id: Int): Boolean {
+                if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) {
+                    if (pasteAndJoin()) return true
+                }
+                return super.onTextContextMenuItem(id)
+            }
+
+            override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? {
+                val conn = super.onCreateInputConnection(outAttrs) ?: return null
+                return object : android.view.inputmethod.InputConnectionWrapper(conn, false) {
+                    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                        if (text != null && text.length > 1) {
+                            val extracted = OnlineProtocol.extractCode(text.toString())
+                            if (extracted != null) {
+                                post { submitJoinCode(extracted) }
+                                return true
+                            }
+                        }
+                        return super.commitText(text, newCursorPosition)
+                    }
+                }
+            }
+        }.apply {
+            setHint(R.string.online_join_hint)
+            setHintTextColor(ColorUtils.setAlphaComponent(secondaryTextColor, 130))
+            textSize = 24f
+            typeface = Typeface.MONOSPACE
+            letterSpacing = 0.2f
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE or
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            filters = arrayOf(android.text.InputFilter.LengthFilter(OnlineProtocol.CODE_LENGTH))
+            setTextColor(textColor)
+            background = roundedBg(Color.TRANSPARENT, 8 * dp, strokeColor, strokePx)
+            setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
+            if (prefill.isNotEmpty() && prefill.all { it in '0'..'9' } && prefill.length < OnlineProtocol.CODE_LENGTH) {
+                setText(prefill)
+                setSelection(prefill.length)
+            }
+        }
+
+        codeInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                errorView.visibility = View.GONE
+                val normalized = OnlineProtocol.normalizeCode(s?.toString().orEmpty())
+                if (OnlineProtocol.isNumericCode(normalized)) {
+                    submitJoinCode(normalized)
+                }
+            }
+        })
+
+        val pasteBtn = TextView(this).apply {
+            setText(R.string.online_paste_join)
+            textSize = 14f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = (44 * dp).toInt()
+            setTextColor(btnTextColor)
+            background = roundedBg(btnBgColor, 9 * dp, strokeColor, strokePx)
+            setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
+            setOnClickListener { pasteAndJoin() }
+        }
+
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                codeInput,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (8 * dp).toInt()
+                }
+            )
+            addView(
+                pasteBtn,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+        }
+
+        val joinCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(cardBgColor, 12 * dp, strokeColor, strokePx)
+            setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt())
+            addView(joinLabel)
+            addView(inputRow)
+            addView(errorView)
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * dp).toInt(), (10 * dp).toInt(), (20 * dp).toInt(), (4 * dp).toInt())
+            addView(
+                quickMatchCard,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (10 * dp).toInt()
+                }
+            )
+            addView(
+                createRow,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (10 * dp).toInt()
+                }
+            )
+            addView(
+                joinCard,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+        }
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(container)
+        }
+
+        val dialog = AlertDialog.Builder(this, R.style.ChessDialogTheme)
+            .setTitle(R.string.online_play)
+            .setView(scroll)
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        dialog.setOnDismissListener {
+            if (onlineEntryDialog === dialog) onlineEntryDialog = null
+        }
+        dialogRef = dialog
+        onlineEntryDialog = dialog
+        dialog.show()
     }
 
-    private fun progressDialog(): AlertDialog = AlertDialog.Builder(this, R.style.ChessDialogTheme)
-        .setMessage(R.string.online_connecting)
-        .setCancelable(false)
-        .show()
+    private fun progressDialog(
+        messageRes: Int = R.string.online_connecting,
+        onCancel: (() -> Unit)? = null
+    ): AlertDialog {
+        val builder = AlertDialog.Builder(this, R.style.ChessDialogTheme)
+            .setMessage(messageRes)
+        if (onCancel != null) {
+            builder.setCancelable(true)
+                .setNegativeButton(R.string.cancel) { _, _ -> onCancel() }
+                .setOnCancelListener { onCancel() }
+        } else {
+            builder.setCancelable(false)
+        }
+        return builder.show()
+    }
+
+    private fun startQuickMatch() {
+        var job: kotlinx.coroutines.Job? = null
+        val progress = progressDialog(R.string.online_matching) { job?.cancel() }
+        job = lifecycleScope.launch {
+            try {
+                val result = OnlineSession.quickMatch()
+                progress.dismiss()
+                if (result.matchedImmediately) {
+                    beginOnline(result.session, emptyList(), persistImmediately = true)
+                    Snackbar.make(
+                        boardView,
+                        getString(R.string.online_you_play, sideName(result.session.myColor)),
+                        Snackbar.LENGTH_LONG
+                    ).show()
+                } else {
+                    beginOnline(result.session, emptyList(), persistImmediately = false)
+                    showWaitingDialog(result.session)
+                }
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                progress.dismiss()
+            } catch (e: OnlineSession.OnlineException) {
+                progress.dismiss()
+                showOnlineError(e) { startQuickMatch() }
+            }
+        }
+    }
 
     private fun createRoom(color: PieceColor) {
-        val progress = progressDialog()
-        lifecycleScope.launch {
+        var job: kotlinx.coroutines.Job? = null
+        val progress = progressDialog(R.string.online_connecting) { job?.cancel() }
+        job = lifecycleScope.launch {
             try {
-                val session = OnlineSession.create(color)
+                val session = OnlineSession.create(color, quickMatch = false)
                 progress.dismiss()
-                beginOnline(session, emptyList())
+                beginOnline(session, emptyList(), persistImmediately = true)
                 showWaitingDialog(session)
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                progress.dismiss()
             } catch (e: OnlineSession.OnlineException) {
                 progress.dismiss()
                 showOnlineError(e) { createRoom(color) }
@@ -2274,26 +2703,77 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** The room's code, large, with a share button; the game begins when the friend joins. */
+    /** The room's 4-digit code, large, with one-tap Copy and Share Invite Link actions. */
     private fun showWaitingDialog(session: OnlineSession) {
+        waitingDialog?.dismiss()
         val dp = resources.displayMetrics.density
+        val accentColor = ContextCompat.getColor(this, R.color.chess_accent)
+        val onAccentColor = ContextCompat.getColor(this, R.color.chess_on_accent)
+        val btnBgColor = ContextCompat.getColor(this, R.color.chess_button_bg)
+        val btnTextColor = ContextCompat.getColor(this, R.color.chess_button_text)
+        val strokeColor = ContextCompat.getColor(this, R.color.chess_panel_stroke)
+        val strokePx = (1 * dp).toInt().coerceAtLeast(1)
+
         val codeView = TextView(this).apply {
             text = session.code
-            textSize = 40f
-            typeface = Typeface.MONOSPACE
-            letterSpacing = 0.18f
+            textSize = 42f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            letterSpacing = 0.22f
             gravity = Gravity.CENTER
             setTextIsSelectable(true)
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.chess_accent))
+            setTextColor(accentColor)
+            setPadding(0, (4 * dp).toInt(), 0, (8 * dp).toInt())
         }
+
+        val copyBtn = TextView(this).apply {
+            setText(R.string.online_copy_code)
+            textSize = 13f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = (40 * dp).toInt()
+            setTextColor(btnTextColor)
+            background = roundedBg(btnBgColor, 9 * dp, strokeColor, strokePx)
+            setPadding((12 * dp).toInt(), (9 * dp).toInt(), (12 * dp).toInt(), (9 * dp).toInt())
+            setOnClickListener { copyRoomCode(session.code) }
+        }
+
+        val shareBtn = TextView(this).apply {
+            setText(R.string.online_share_link)
+            textSize = 13f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = (40 * dp).toInt()
+            setTextColor(onAccentColor)
+            background = roundedBg(accentColor, 9 * dp)
+            setPadding((12 * dp).toInt(), (9 * dp).toInt(), (12 * dp).toInt(), (9 * dp).toInt())
+            setOnClickListener { shareRoom(session.code) }
+        }
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, (12 * dp).toInt())
+            addView(
+                copyBtn,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (8 * dp).toInt()
+                }
+            )
+            addView(
+                shareBtn,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+        }
+
+        val messageRes = if (session.isQuickMatchHost) R.string.online_matching_message else R.string.online_room_message
         val message = TextView(this).apply {
-            text = getString(R.string.online_room_message, sideName(session.myColor))
+            text = getString(messageRes, sideName(session.myColor))
             textSize = 14f
             setLineSpacing(3 * dp, 1f)
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.chess_text))
         }
         val waiting = TextView(this).apply {
-            setText(R.string.online_waiting)
+            setText(if (session.isQuickMatchHost) R.string.online_matching else R.string.online_waiting)
             textSize = 13f
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.chess_text_secondary))
@@ -2301,21 +2781,23 @@ class MainActivity : AppCompatActivity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            setPadding((22 * dp).toInt(), (8 * dp).toInt(), (22 * dp).toInt(), 0)
             addView(codeView)
+            addView(actionRow)
             addView(message)
             addView(waiting)
         }
+
+        val titleRes = if (session.isQuickMatchHost) R.string.online_matching_title else R.string.online_room_title
+        val cancelRes = if (session.isQuickMatchHost) R.string.online_cancel_match else R.string.online_cancel_room
+
         val dialog = AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(R.string.online_room_title)
+            .setTitle(titleRes)
             .setView(content)
-            .setPositiveButton(R.string.online_share, null)
-            .setNegativeButton(R.string.online_cancel_room, null)
+            .setNegativeButton(cancelRes, null)
             .setCancelable(false)
             .create()
         dialog.setOnShowListener {
-            // Sharing keeps the dialog up; only cancelling (or the friend arriving) closes it.
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { shareRoom(session.code) }
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
                 dialog.dismiss()
                 waitingDialog = null
@@ -2334,77 +2816,26 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent.createChooser(intent, getString(R.string.online_share_title)))
     }
 
-    private fun showJoinDialog(prefill: String = "", confirmed: Boolean = false) {
-        val dp = resources.displayMetrics.density
-        val input = android.widget.EditText(this).apply {
-            setText(prefill)
-            setHint(R.string.online_join_hint)
-            textSize = 28f
-            typeface = Typeface.MONOSPACE
-            letterSpacing = 0.15f
-            gravity = Gravity.CENTER
-            isSingleLine = true
-            // A code, not words: the visible-password variation and ASCII flag keep a Pinyin (or
-            // any composing) keyboard from turning the letters into characters, and the filter
-            // drops anything that cannot be part of a code.
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
-                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_FORCE_ASCII or
-                android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-            filters = arrayOf(
-                android.text.InputFilter { source, start, end, _, _, _ ->
-                    val kept = source.subSequence(start, end).filter { it.isLetterOrDigit() && it.code < 128 || it == '-' || it == ' ' }
-                    if (kept.length == end - start) null else kept
-                },
-                android.text.InputFilter.AllCaps(),
-                android.text.InputFilter.LengthFilter(OnlineProtocol.CODE_LENGTH + 2)
-            )
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.chess_text))
-        }
-        val error = TextView(this).apply {
-            textSize = 13f
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.chess_red_side))
-        }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
-            addView(input)
-            addView(error)
-        }
-        val dialog = AlertDialog.Builder(this, R.style.ChessDialogTheme)
-            .setTitle(R.string.online_join_title)
-            .setView(content)
-            .setPositiveButton(R.string.online_join_button, null)
-            .setNegativeButton(R.string.cancel, null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val code = OnlineProtocol.normalizeCode(input.text.toString())
-                if (!OnlineProtocol.isValidCode(code)) {
-                    error.setText(R.string.online_code_invalid)
-                    return@setOnClickListener
-                }
-                dialog.dismiss()
-                if (confirmed) joinRoom(code) else confirmAbandonThen { joinRoom(code) }
-            }
-        }
-        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-        dialog.show()
-        input.requestFocus()
-    }
-
-    private fun joinRoom(code: String) {
-        val progress = progressDialog()
-        lifecycleScope.launch {
+    private fun joinRoom(rawCode: String) {
+        val code = OnlineProtocol.extractCode(rawCode) ?: OnlineProtocol.normalizeCode(rawCode)
+        var job: kotlinx.coroutines.Job? = null
+        val progress = progressDialog(R.string.online_connecting) { job?.cancel() }
+        job = lifecycleScope.launch {
             try {
                 val session = OnlineSession.join(code)
                 progress.dismiss()
-                beginOnline(session, emptyList())
+                beginOnline(session, emptyList(), persistImmediately = true)
                 Snackbar.make(boardView, getString(R.string.online_you_play, sideName(session.myColor)), Snackbar.LENGTH_LONG).show()
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                progress.dismiss()
             } catch (e: OnlineSession.OnlineException) {
                 progress.dismiss()
-                showOnlineError(e) { showJoinDialog(code, confirmed = true) }
+                val retryAction: () -> Unit = if (e.reason == OnlineSession.Reason.NETWORK) {
+                    { joinRoom(code) }
+                } else {
+                    { showOnlineDialog(confirmed = true) }
+                }
+                showOnlineError(e, retryAction)
             }
         }
     }
@@ -2425,7 +2856,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Puts [session]'s game on the board, with [moves] already played, and starts listening. */
-    private fun beginOnline(session: OnlineSession, moves: List<OnlineProtocol.WireMove>) {
+    private fun beginOnline(
+        session: OnlineSession,
+        moves: List<OnlineProtocol.WireMove>,
+        persistImmediately: Boolean = true
+    ) {
         if (gameController.isInReplayMode()) exitReplay()
         stopReview()
         forgetReview()
@@ -2448,7 +2883,11 @@ class MainActivity : AppCompatActivity() {
         dismissEnding()
         opponentConnected = null
         onlineReconnecting = false
-        OnlineStore.save(this, session.code, session.myColor)
+        if (persistImmediately || session.opponentJoined) {
+            OnlineStore.save(this, session.code, session.myColor)
+        } else {
+            OnlineStore.clear(this)
+        }
         gameController.onlineClock = onlineClock
         gameController.startOnlineGame(session.myColor, moves.map { it.from to it.to })
         boardView.clearSelection()
@@ -2775,6 +3214,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        onlineEntryDialog?.dismiss()
+        onlineEntryDialog = null
+        waitingDialog?.dismiss()
+        waitingDialog = null
         // The room stays; the next start goes back to it (OnlineStore).
         onlineSession?.let { it.listener = null; it.stop() }
         reviewCardDialog?.dismiss()

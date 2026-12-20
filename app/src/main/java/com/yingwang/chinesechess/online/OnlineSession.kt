@@ -88,6 +88,9 @@ class OnlineSession private constructor(
     private var startedAt: Long? = null
     private val attached = mutableListOf<Pair<DatabaseReference, ValueEventListener>>()
     private val handler = Handler(Looper.getMainLooper())
+    private var matchRef: DatabaseReference? = null
+    var isQuickMatchHost: Boolean = false
+        private set
 
     /**
      * The joiner starts the game, status and start time in one write, just after taking the
@@ -122,6 +125,7 @@ class OnlineSession private constructor(
         if (attached.isNotEmpty()) return
         listen(database.getReference(".info/serverTimeOffset")) { snap ->
             serverOffset = (snap.value as? Number)?.toLong() ?: 0L
+            lastServerOffset = serverOffset
         }
         listen(database.getReference(".info/connected")) { snap ->
             connected = snap.value == true
@@ -129,6 +133,9 @@ class OnlineSession private constructor(
                 // Presence, as the web does it: online now, offline as soon as the server loses us.
                 mySeat.child("connected").onDisconnect().setValue(false)
                 mySeat.child("connected").setValue(true)
+                if (!opponentJoined) {
+                    matchRef?.onDisconnect()?.removeValue()
+                }
             }
             listener?.onConnectionChanged(connected)
         }
@@ -145,6 +152,7 @@ class OnlineSession private constructor(
             val joined = snap.child("uid").value is String
             if (joined && !opponentJoined) {
                 opponentJoined = true
+                clearMatchmakingEntry()
                 // The joiner starts the game; the host says so too in case the joiner was cut
                 // off in between (the web host does the same), so its first move is taken. The
                 // start time follows if it is still missing a moment later (startIfStalled).
@@ -161,6 +169,12 @@ class OnlineSession private constructor(
         listen(game.child("result")) { snap ->
             OnlineProtocol.decodeResult(snap.value)?.let { listener?.onResult(it) }
         }
+    }
+
+    private fun clearMatchmakingEntry() {
+        val m = matchRef ?: return
+        matchRef = null
+        m.onDisconnect().cancel().addOnCompleteListener { m.removeValue() }
     }
 
     /** Detaches every listener; the room and the seat stay as they are. */
@@ -213,8 +227,18 @@ class OnlineSession private constructor(
      */
     suspend fun leave(roomFinished: Boolean) {
         stop()
+        val m = matchRef
+        matchRef = null
         try {
             withTimeout(NETWORK_TIMEOUT_MS) {
+                if (m != null) {
+                    try {
+                        m.onDisconnect().cancel().await()
+                        m.removeValue().await()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {}
+                }
                 mySeat.child("connected").onDisconnect().cancel().await()
                 if (RoomExit.deletesRoom(opponentJoined || opponentSeatedAtResume, roomFinished, opponentLeft)) {
                     game.removeValue().await()
@@ -238,12 +262,21 @@ class OnlineSession private constructor(
     /** The state of the room when it was picked up again. */
     class Snapshot(val session: OnlineSession, val status: String?, val moves: List<WireMove>, val result: WireResult?)
 
+    /** Result of a Quick Match attempt: either paired immediately or waiting in a new room. */
+    data class QuickMatchResult(val session: OnlineSession, val matchedImmediately: Boolean)
+
     companion object {
         private const val TAG = "OnlineSession"
         private const val ROOMS = "games"
+        private const val MATCHMAKING = "matchmaking"
+        private const val MAX_CODE_ATTEMPTS = 20
         private const val NETWORK_TIMEOUT_MS = 20_000L
         /** How long the joiner has to write the start of the game before the other player does. */
         private const val START_GRACE_MS = 8_000L
+
+        @Volatile
+        private var lastServerOffset = 0L
+        private fun estimatedServerNow(): Long = System.currentTimeMillis() + lastServerOffset
 
         private var screensInSight = 0
         private var used = false
@@ -291,15 +324,29 @@ class OnlineSession private constructor(
         }
 
         private fun rooms() = FirebaseDatabase.getInstance().getReference(ROOMS)
+        private fun matchmaking() = FirebaseDatabase.getInstance().getReference(MATCHMAKING)
 
-        /** Opens a room with this player on [color] and a fresh code; the friend joins with the code. */
-        suspend fun create(color: PieceColor): OnlineSession {
+        private suspend fun allocateRoomCode(): String {
+            var staleCandidate: String? = null
+            for (attempt in 0 until MAX_CODE_ATTEMPTS) {
+                val candidate = OnlineProtocol.generateCode()
+                val meta = rooms().child(candidate).child("meta").get().await()
+                if (!meta.exists()) return candidate
+                val status = meta.child("status").value as? String
+                val createdAt = (meta.child("createdAt").value as? Number)?.toLong()
+                if (OnlineProtocol.isStaleRoom(status, createdAt, estimatedServerNow())) {
+                    if (staleCandidate == null) staleCandidate = candidate
+                    if (attempt >= 7) return staleCandidate!!
+                }
+            }
+            return staleCandidate ?: throw OnlineException(Reason.NETWORK)
+        }
+
+        /** Opens a room with this player on [color] and a fresh 4-digit code; optionally registers in Quick Match. */
+        suspend fun create(color: PieceColor, quickMatch: Boolean = false): OnlineSession {
             val uid = signIn()
             return network {
-                var code: String
-                do {
-                    code = OnlineProtocol.generateCode()
-                } while (rooms().child(code).child("meta").get().await().exists())
+                val code = allocateRoomCode()
                 val colorKey = OnlineProtocol.colorKey(color)
                 rooms().child(code).setValue(
                     mapOf(
@@ -312,22 +359,42 @@ class OnlineSession private constructor(
                         "players" to mapOf(colorKey to mapOf("uid" to uid, "connected" to true))
                     )
                 ).await()
-                OnlineSession(code, color, uid)
+                val session = OnlineSession(code, color, uid)
+                if (quickMatch) {
+                    val mRef = matchmaking().child(code)
+                    mRef.setValue(
+                        mapOf(
+                            "code" to code,
+                            "uid" to uid,
+                            "hostColor" to colorKey,
+                            "createdAt" to ServerValue.TIMESTAMP
+                        )
+                    ).await()
+                    session.matchRef = mRef
+                    session.isQuickMatchHost = true
+                }
+                session
             }
         }
 
         /**
-         * Takes the free seat in room [code]. Only the room's meta can be read before that (it
-         * says whether the room is waiting and which side the host took); a room already playing
-         * is open only to its two players, so this one is either in it already or turned away.
+         * Takes the free seat in room [rawCode] (accepts 4-digit numeric codes, legacy 6-char codes,
+         * or shared invite URLs). Only the room's meta can be read before taking a seat.
          */
-        suspend fun join(code: String): OnlineSession {
+        suspend fun join(rawCode: String): OnlineSession {
+            val code = OnlineProtocol.extractCode(rawCode) ?: OnlineProtocol.normalizeCode(rawCode)
+            if (!OnlineProtocol.isValidCode(code)) throw OnlineException(Reason.NOT_FOUND)
             val uid = signIn()
             return network {
                 val meta = rooms().child(code).child("meta").get().await()
                 if (!meta.exists()) throw OnlineException(Reason.NOT_FOUND)
+                val createdAt = (meta.child("createdAt").value as? Number)?.toLong()
                 when (meta.child("status").value as? String) {
-                    OnlineProtocol.STATUS_WAITING -> {}
+                    OnlineProtocol.STATUS_WAITING -> {
+                        if (createdAt != null && estimatedServerNow() - createdAt > OnlineProtocol.STALE_ROOM_MS) {
+                            throw OnlineException(Reason.NOT_FOUND)
+                        }
+                    }
                     OnlineProtocol.STATUS_FINISHED -> throw OnlineException(Reason.FINISHED)
                     else -> return@network findOwnSeat(code, uid) ?: throw OnlineException(Reason.FULL)
                 }
@@ -353,8 +420,86 @@ class OnlineSession private constructor(
                     val now = rooms().child(code).child("meta").get().await()
                     if (now.child("status").value != OnlineProtocol.STATUS_PLAYING || now.child("startedAt").value !is Number) throw e
                 }
+                matchmaking().child(code).removeValue()
                 OnlineSession(code, seat, uid)
             }
+        }
+
+        /**
+         * Joins the oldest live Quick Match room (skipping and pruning disconnected or expired
+         * ghost entries), or opens a new Quick Match waiting room if none is available.
+         */
+        suspend fun quickMatch(): QuickMatchResult {
+            val uid = signIn()
+            data class QueueEntry(val key: String, val uid: String?, val hostColor: String?, val createdAt: Long)
+
+            val entries = network {
+                val snap = matchmaking().get().await()
+                snap.children.mapNotNull { child ->
+                    val key = child.key ?: return@mapNotNull null
+                    QueueEntry(
+                        key = key,
+                        uid = child.child("uid").value as? String,
+                        hostColor = child.child("hostColor").value as? String,
+                        createdAt = (child.child("createdAt").value as? Number)?.toLong() ?: Long.MAX_VALUE
+                    )
+                }.sortedBy { it.createdAt }
+            }
+
+            for (entry in entries) {
+                val candidate = OnlineProtocol.normalizeCode(entry.key)
+                if (!OnlineProtocol.isValidCode(candidate)) {
+                    matchmaking().child(entry.key).removeValue()
+                    continue
+                }
+                if (entry.uid == uid) continue
+                if (entry.createdAt != Long.MAX_VALUE &&
+                    estimatedServerNow() - entry.createdAt > OnlineProtocol.QUICK_MATCH_MAX_AGE_MS
+                ) {
+                    matchmaking().child(entry.key).removeValue()
+                    continue
+                }
+                val live = network {
+                    val meta = rooms().child(candidate).child("meta").get().await()
+                    val status = meta.child("status").value as? String
+                    val metaCreated = (meta.child("createdAt").value as? Number)?.toLong()
+                    val hostColorKey = (meta.child("hostColor").value as? String) ?: entry.hostColor
+                    if (!meta.exists() ||
+                        status != OnlineProtocol.STATUS_WAITING ||
+                        (hostColorKey != "red" && hostColorKey != "black") ||
+                        (metaCreated != null && estimatedServerNow() - metaCreated > OnlineProtocol.QUICK_MATCH_MAX_AGE_MS)
+                    ) {
+                        false
+                    } else {
+                        val conn = rooms().child(candidate)
+                            .child("players")
+                            .child(hostColorKey)
+                            .child("connected")
+                            .get()
+                            .await()
+                        conn.value == true
+                    }
+                }
+                if (!live) {
+                    matchmaking().child(entry.key).removeValue()
+                    continue
+                }
+                try {
+                    val session = join(candidate)
+                    matchmaking().child(entry.key).removeValue()
+                    return QuickMatchResult(session, matchedImmediately = true)
+                } catch (e: OnlineException) {
+                    if (e.reason == Reason.FULL || e.reason == Reason.NOT_FOUND || e.reason == Reason.FINISHED) {
+                        matchmaking().child(entry.key).removeValue()
+                        continue
+                    }
+                    throw e
+                }
+            }
+
+            val color = if (java.security.SecureRandom().nextBoolean()) PieceColor.RED else PieceColor.BLACK
+            val session = create(color, quickMatch = true)
+            return QuickMatchResult(session, matchedImmediately = false)
         }
 
         /** This player's seat in [code], if they have one (they can read the room only then). */

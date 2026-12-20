@@ -1,0 +1,10 @@
+[
+ {
+  "language": "en-US",
+  "text": "Simpler online play across phone and web: tap Quick Match to find an online opponent with no code needed, open a friend room with a 4-digit numeric code, or enter a 4-digit code to auto-join on the fourth digit (legacy 6-character codes and pasted invites still work). Shared room links now open directly in the app."
+ },
+ {
+  "language": "zh-CN",
+  "text": "联机对战全面简化，手机与网页互通更顺畅：新增一键「快速匹配」，免输房间号即可匹配在线棋手；好友建房改为 4 位数字房间号，输入第 4 位数字即自动加入（同时兼容旧版 6 位房间码与剪贴板粘贴加入）；好友分享的邀请链接现在可直接唤起 App 进入棋局。"
+ }
+]

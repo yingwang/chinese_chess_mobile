@@ -180,7 +180,7 @@
     <string name="two_players_value">同一台手机</string>
     <string name="watch_ai_value">观战</string>
     <string name="endgame_practice_value">古谱 %1$d 局</string>
-    <string name="online_play_value">房间码</string>
+    <string name="online_play_value">匹配 · 房间码</string>
     <!-- A study's card in the list: its mate on the right, ✓ before it once solved. -->
     <string name="endgame_mate_in">%1$d步杀</string>
     <string name="endgame_source">出自%1$s</string>
@@ -311,8 +311,23 @@
     <string name="theme_light">月白青玉 · 浅色</string>
     <string name="theme_dark">墨玉夜山 · 深色</string>
     <string name="theme_system">跟随系统</string>
-    <!-- Playing a friend online (also against the web version) -->
-    <string name="online_play">和朋友联机</string>
+    <!-- Playing online (Quick Match & friend rooms, interoperable with the web version) -->
+    <string name="online_play">联机对战</string>
+    <string name="online_quick_match">快速匹配</string>
+    <string name="online_quick_match_sub">免输房间号，自动匹配在线对手</string>
+    <string name="online_matching">正在匹配在线对手…</string>
+    <string name="online_matching_title">快速匹配中</string>
+    <string name="online_matching_message">你执%1$s，正在等待下一位点击「快速匹配」的棋手（也可把房间号发给好友直接加入）。</string>
+    <string name="online_cancel_match">取消匹配</string>
+    <string name="online_friend_room">好友建房</string>
+    <string name="online_side_red_short">执红</string>
+    <string name="online_side_black_short">执黑</string>
+    <string name="online_copy_code">复制房间号</string>
+    <string name="online_code_copied">已复制房间号 %1$s</string>
+    <string name="online_share_link">分享邀请链接</string>
+    <string name="online_auto_join_label">输入 4 位数字房间号自动加入</string>
+    <string name="online_paste_join">粘贴加入</string>
+    <string name="online_clipboard_no_code">剪贴板里没有找到有效房间号或邀请链接</string>
     <string name="online_create">创建房间</string>
     <string name="online_join">输入房间号加入</string>
     <string name="online_pick_side">你执哪一方？</string>
@@ -321,16 +336,16 @@
     <string name="online_side_random">随机</string>
     <string name="online_connecting">正在连接…</string>
     <string name="online_room_title">房间已开好</string>
-    <string name="online_room_message">你执%1$s。把房间号发给朋友：对方在「中国象棋」App 里选「和朋友联机 → 输入房间号加入」，或者在网页版的「在线对战」里加入。</string>
-    <string name="online_waiting">等朋友加入…</string>
+    <string name="online_room_message">你执%1$s。将 4 位房间号或邀请链接发给好友，点击链接即可直接进入棋局。</string>
+    <string name="online_waiting">等待对手加入…</string>
     <string name="online_share">分享</string>
     <string name="online_cancel_room">取消房间</string>
-    <string name="online_share_title">发送房间号</string>
-    <string name="online_share_text">来和我下一盘象棋吧！房间号：%1$s\n在「中国象棋」App 里选「和朋友联机」加入，或者用网页：%2$s</string>
+    <string name="online_share_title">分享邀请链接</string>
+    <string name="online_share_text">来和我下一盘中国象棋！房间号：%1$s\n点击链接直接加入（支持 App 与网页互通）：%2$s</string>
     <string name="online_join_title">加入房间</string>
-    <string name="online_join_hint">6 位房间号</string>
+    <string name="online_join_hint">0000</string>
     <string name="online_join_button">加入</string>
-    <string name="online_code_invalid">房间号是 6 位字母或数字</string>
+    <string name="online_code_invalid">请输入 4 位数字房间号（或粘贴邀请链接 / 旧版 6 位码）</string>
     <string name="online_not_found">没有这个房间，请核对房间号</string>
     <string name="online_full">这个房间已经有两位棋手了</string>
     <string name="online_finished">这个房间的棋已经下完了</string>

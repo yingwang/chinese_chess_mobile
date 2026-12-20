@@ -26,8 +26,8 @@ android {
         applicationId = "com.yingwang.chinesechess"
         minSdk = 24
         targetSdk = 36
-        versionCode = 32
-        versionName = "2.6.4"
+        versionCode = 33
+        versionName = "2.6.5"
     }
 
     // Release signing comes from keystore.properties in the repo root (gitignored) or from

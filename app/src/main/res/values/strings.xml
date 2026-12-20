@@ -181,7 +181,7 @@
     <string name="two_players_value">One phone</string>
     <string name="watch_ai_value">Watch</string>
     <string name="endgame_practice_value">%1$d classic studies</string>
-    <string name="online_play_value">Room code</string>
+    <string name="online_play_value">Match · room</string>
     <!-- A study's card in the list: its mate on the right, ✓ before it once solved. -->
     <string name="endgame_mate_in">Mate in %1$d</string>
     <string name="endgame_source">From %1$s</string>
@@ -311,8 +311,23 @@
     <string name="theme_light">Moon Jade · Light</string>
     <string name="theme_dark">Night Jade · Dark</string>
     <string name="theme_system">Follow system</string>
-    <!-- Playing a friend online (also against the web version) -->
-    <string name="online_play">Play a friend online</string>
+    <!-- Playing online (Quick Match & friend rooms, interoperable with the web version) -->
+    <string name="online_play">Play online</string>
+    <string name="online_quick_match">Quick Match</string>
+    <string name="online_quick_match_sub">No code needed — match an online player</string>
+    <string name="online_matching">Finding an opponent…</string>
+    <string name="online_matching_title">Finding an opponent</string>
+    <string name="online_matching_message">You play %1$s. Waiting for the next Quick Match player (or share the code with a friend).</string>
+    <string name="online_cancel_match">Cancel</string>
+    <string name="online_friend_room">Create Room</string>
+    <string name="online_side_red_short">Red</string>
+    <string name="online_side_black_short">Black</string>
+    <string name="online_copy_code">Copy Code</string>
+    <string name="online_code_copied">Copied room code %1$s</string>
+    <string name="online_share_link">Share Invite Link</string>
+    <string name="online_auto_join_label">Enter 4-digit code to auto-join</string>
+    <string name="online_paste_join">Paste</string>
+    <string name="online_clipboard_no_code">No room code or invite link found in clipboard</string>
     <string name="online_create">Create a room</string>
     <string name="online_join">Join with a code</string>
     <string name="online_pick_side">Which side will you play?</string>
@@ -321,16 +336,16 @@
     <string name="online_side_random">Random</string>
     <string name="online_connecting">Connecting…</string>
     <string name="online_room_title">Your room is open</string>
-    <string name="online_room_message">You play %1$s. Send the code to a friend: they join in the Chinese Chess app (Play a friend online, then Join with a code) or in the web version (Online).</string>
-    <string name="online_waiting">Waiting for your friend…</string>
+    <string name="online_room_message">You play %1$s. Share the 4-digit code or invite link with a friend to start right away.</string>
+    <string name="online_waiting">Waiting for opponent…</string>
     <string name="online_share">Share</string>
     <string name="online_cancel_room">Cancel room</string>
-    <string name="online_share_title">Send the room code</string>
-    <string name="online_share_text">Play Chinese chess with me! Room code: %1$s\nJoin in the Chinese Chess app (Play a friend online), or on the web: %2$s</string>
+    <string name="online_share_title">Share invite link</string>
+    <string name="online_share_text">Play Chinese Chess with me! Room code: %1$s\nTap to join (works in the app and on the web): %2$s</string>
     <string name="online_join_title">Join a room</string>
-    <string name="online_join_hint">6-character code</string>
+    <string name="online_join_hint">0000</string>
     <string name="online_join_button">Join</string>
-    <string name="online_code_invalid">A room code is 6 letters or digits</string>
+    <string name="online_code_invalid">Enter a 4-digit code (or paste an invite link / 6-character code)</string>
     <string name="online_not_found">No room with that code. Check it and try again.</string>
     <string name="online_full">That room already has two players</string>
     <string name="online_finished">The game in that room has finished</string>
